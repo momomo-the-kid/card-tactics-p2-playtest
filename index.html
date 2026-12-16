@@ -786,6 +786,10 @@ body.tutorial-mode #app{padding-bottom:240px}
 
 :is(#attributeSetup,#deckBuilderScreen) .deckCatalog select{min-height:38px;font-size:16px;box-sizing:border-box}
 .deckCatalog label:has([type=checkbox]){min-height:38px}
+
+.deckBaseStats{display:inline-flex;gap:.55em;white-space:nowrap;font-size:13px;font-weight:700;line-height:1.3;font-variant-numeric:tabular-nums}
+.deckBaseStats span:first-child{color:#ffda83}
+.deckBaseStats span:last-child{color:#ffabb2}
 /* The existing SVG is the king fallback when no PNG has loaded. The legacy
    image switch hid it with display:none even after resetting its opacity. */
 body:not(.king-external-loaded) .crownModel .crownSvg{display:block!important}
@@ -1157,6 +1161,24 @@ html body.layout-landscape #app .royalPedestal .crownModel{background-position:c
  border:2px solid currentColor;border-radius:50%;opacity:0;pointer-events:none
 }
 
+/* Public card references use the existing information column, outside game input. */
+#infoPanel{position:relative}
+#infoPanel.readingCard > :not(#battleReader){visibility:hidden;pointer-events:none}
+body:has(#battleReader) :is(#infoScrollUp,#infoScrollDown){visibility:hidden}
+#battleReader{position:absolute;inset:0;display:flex;flex-direction:column;background:#222832;overflow:hidden}
+#readerBack,#readerBody .deckRelated button{padding:6px 4px;background:#34455c;border:0;border-radius:5px;color:#eef6ff;font-size:clamp(11px,2.9vw,13px);line-height:1.4;min-height:32px;touch-action:manipulation}
+#readerBack{flex:none;border-radius:0}
+#readerBody{flex:1;position:relative;min-height:0;overflow:auto;white-space:normal;overflow-wrap:anywhere;overscroll-behavior:contain}
+#readerBody .deckInfoTitle{color:#ffe2a7;font-weight:bold;font-size:1.12em}
+#readerBody .deckInfoStats{font-weight:bold}
+#readerBody .deckInfoLocked{font-size:.93em;color:#c9d2e3}
+#readerBody .deckInfoText,#readerBody .deckRelated{margin-top:6px}
+#readerBody .deckRelated button{width:100%}
+#readerBody .infoCreatureBackdrop{opacity:.25}
+#log button.battleCardLink,#infoPanel button.battleCardLink{display:inline;vertical-align:baseline;appearance:none;background:none;box-shadow:none;border:0;border-radius:0;padding:0;margin:0;min-height:0;min-width:0;width:auto;height:auto;color:#a4ddff;font:inherit;white-space:normal;text-decoration:underline;text-decoration-color:#76bbdf99;text-underline-offset:2px;cursor:pointer;touch-action:manipulation}
+#infoPanel .infoLine:has(.battleCardLink){line-height:2.2}
+#log button.battleCardLink:active,#infoPanel button.battleCardLink:active{color:white}
+
 /* Screen-facing public combat information; no hit targets or board geometry. */
 .overlayPiece.combatHUD{--hud-owner:#439aff;--hud-w:76px;--hud-hp:64px;--hud-name:-52px;--hud-foot:0px;transform:translate(-50%,-50%);pointer-events:none}
 /* Match the overlay centre to its foot marker; do not inherit the older -76% projected shift. */
@@ -1323,7 +1345,7 @@ globalThis.cpuSessionStorage = cpuPageStorage('sessionStorage');
 </head><body>
 <div id="titleScreen">
   <h1 class="titleLogo">CARD×TACTICS</h1>
-  <div class="titleVersion" data-build="p3-deck-search-v85">ver p3-deck-search-v85</div>
+  <div class="titleVersion" data-build="p3-battle-details-v86">ver p3-battle-details-v86</div>
   <p id="benchmarkTrialLabel">クリーチャー基準・試験版</p><div class="titleMenu">
     <button type="button" onclick="startTutorial()">チュートリアル</button>
     <p class="activeDeckLabel" role="status"></p><p id="cpuDeckTitle" role="status"></p><button id="cpuTitleSettings" type="button">CPU設定</button><button id="storyEntry" type="button">ストーリー</button><a id="attributeEntry" href="./?mode=attribute-mana">属性マナ試作</a><button type="button" onclick="startGameScreen()">ゲームプレイ</button><a id="onlineEntry" href="./online/" style="padding:12px;background:#4d86c7;color:white;border-radius:10px">オンライン対戦</a>
@@ -2712,19 +2734,26 @@ function bindPresentation(){
  syncLayout();
 }
 function startPlayPresentation(){
+ closeReader();
  detailContext=null;detailNotice=null;
  const log=document.querySelector('.layoutLog');if(log)log.open=false;
  setLatestAction();clearOpponentCards();clearAttackDamage();clearBattleOutcome();SummonPresentation.clear();
  previousLogExplanation=false;tutorialExplanation=null;
 }
 // The projected stream also includes the legacy identity of a face-down Mine.
-function visibleCardUse(event,viewer){return event.cardId!=='マイン'||event.side===viewer;}
+function visibleCardUse(event,viewer){return !event.hidden&&(event.cardId!=='マイン'||event.side===viewer);}
 // Only format public fields. In online play, a before/after difference is a
 // net change, not an individual hit or proof that a missing token was defeated.
 function describeBattleAction(events,{viewer,activeSide,before,after,turn,definitions}){
  const sides=['p','c'],other=side=>side==='p'?'c':'p';
  const label=side=>side===viewer?'あなた':'相手';
- const name=(piece,fallback='クリーチャー')=>piece?.type||fallback;
+ // Only the formatter can mint a reference. Resolve these local indices before
+ // writing either the visible log or its plain-text summary. Never scan names.
+ const ids=[];
+ const ref=id=>Object.hasOwn(definitions,id)?'\uE000'+(ids.push(id)-1)+'\uE001':id;
+ const parts=text=>text.split(/\uE000(\d+)\uE001/).map((s,i)=>i%2?{id:ids[+s]}:s);
+ const plain=text=>parts(text).map(p=>p.id??p).join('');
+ const name=(piece,fallback='クリーチャー')=>ref(piece?.type||fallback);
  const unit=(piece,fallback)=>sides.includes(piece?.side)?label(piece.side)+'の'+name(piece,fallback):name(piece,fallback);
  const king=side=>label(side)+'の王';
  const board=(before?.board||[]).slice();
@@ -2762,8 +2791,8 @@ function describeBattleAction(events,{viewer,activeSide,before,after,turn,defini
  const knownTarget=e=>e.targetKind==='king'||e.to===null?king(e.side||other(e.attacker?.side||board[e.from]?.side||activeSide))
   :unit(e.target||board[e.to]);
  const causeNames={salamander_counter:'反撃',attack_destroy_damaged:'破壊能力'};
- if(card)title=label(card.side)+'：'+card.cardId+(definitions[card.cardId].type==='creature'?'を召喚':'を使用');
- else if(charge)title=label(charge.side)+'：'+charge.cardId+'をマナに置いた';
+ if(card)title=label(card.side)+'：'+ref(card.cardId)+(definitions[card.cardId].type==='creature'?'を召喚':'を使用');
+ else if(charge)title=label(charge.side)+'：'+ref(charge.cardId)+'をマナに置いた';
  else if(start)title='ターン '+(turn??after?.turn??'')+'｜'+label(start.side)+'のターン開始';
  else if(ability){
   const source=ability.type==='creature:ability-used'?name(board[ability.from]):'王';
@@ -2859,13 +2888,13 @@ function describeBattleAction(events,{viewer,activeSide,before,after,turn,defini
     const changed=finalBoard.filter(p=>p?.type===e.creature&&p.paralyzed&&
      !find(initialBoard,p.sourceInstanceId)?.paralyzed&&!shownWeak.has(p.sourceInstanceId));
     if(changed.length===1){shownWeak.add(changed[0].sourceInstanceId);add(unit(changed[0])+'に衰弱を付与');}
-    else if(changed.length===0&&!finalBoard.some(p=>p?.type===e.creature&&shownWeak.has(p.sourceInstanceId)))add(e.creature+'に衰弱を付与');
+    else if(changed.length===0&&!finalBoard.some(p=>p?.type===e.creature&&shownWeak.has(p.sourceInstanceId)))add(ref(e.creature)+'に衰弱を付与');
     break;
    }
    case 'creature:controller-changed':
    case 'creature:promoted': {
     const old=e.before,next=e.after;
-    if(e.type==='creature:promoted')add(unit(old)+'が'+e.to+'に変身'+hpText(old?.hp,next?.hp));
+    if(e.type==='creature:promoted')add(unit(old)+'が'+ref(e.to)+'に変身'+hpText(old?.hp,next?.hp));
     else add(unit(old)+'の支配権が'+label(e.to)+'へ移動');
     if(board[e.cell]?.sourceInstanceId===old?.sourceInstanceId)board[e.cell]=next;
     break;
@@ -2873,15 +2902,15 @@ function describeBattleAction(events,{viewer,activeSide,before,after,turn,defini
    case 'enchantment:cast':
    case 'enchantment:removed':
    case 'enchantment:expired': {
-    if(e.cardId==='マイン')break;
+    if(!publicEnchant(e))break;
     const cast=e.type==='enchantment:cast',effect=(cast?finalEnchant:priorEnchant).get(e.instanceId);
     const target=targetName(effect?.target,cast?finalBoard:initialBoard);
     const verb=cast?'を付与':e.reason==='dispelled'?'を解除':e.reason==='creature-defeated'||e.reason==='invalid-target'?'が解除':'の効果が終了（期限切れ）';
-    add((target?target+'の':'')+e.cardId+verb);
+    add((target?target+'の':'')+ref(e.cardId)+verb);
     shownEffects.add(e.instanceId);break;
    }
    case 'enchantment:triggered':
-    if(e.cardId==='マイン')add('マインが発動');break;
+    if(e.cardId==='マイン')add(ref(e.cardId)+'が発動');break;
    case 'ability:triggered':
     if(causeNames[e.ability])add(unit(board[e.cell])+'の'+causeNames[e.ability]+'が発動');break;
    case 'dispel:resolved':
@@ -2895,13 +2924,15 @@ function describeBattleAction(events,{viewer,activeSide,before,after,turn,defini
   for(const next of finalBoard){
    if(!next)continue;
    const id=next.sourceInstanceId,old=find(initialBoard,id),tracked=find(board,id);
-   if(old&&tracked&&tracked.type!==next.type)add(unit(tracked)+'が'+next.type+'に変身');
+   if(old&&tracked&&tracked.type!==next.type)add(unit(tracked)+'が'+ref(next.type)+'に変身');
    if(old&&tracked&&tracked.side!==next.side)add(unit(tracked)+'の支配権が'+label(next.side)+'へ移動');
    if(old&&tracked?.type===next.type&&tracked.hp!==next.hp){
     const change=unit(next)+'のHP '+tracked.hp+'→'+next.hp;
     add(change,change);
    }
-   if(!old&&!shownToken.has(id)&&definitions[next.type]?.token)add(unit(next)+'を生成');
+   // Projected online events omit token summons. A generated copy of a
+   // deckable card (土ゴーレム) is marked on the public piece, not the definition.
+   if(!old&&!shownToken.has(id)&&(definitions[next.type]?.token||next.generatedToken))add(unit(next)+'を生成');
    if(!shownWeak.has(id)&&!!old?.paralyzed!==!!next.paralyzed)add(unit(next)+(next.paralyzed?'に衰弱を付与':'の衰弱が解除'));
    if((next.poisonTurns||0)>(old?.poisonTurns||0))add(unit(next)+'に毒を付与');
    else if(old?.poisonTurns&&!next.poisonTurns)add(unit(next)+'の毒が解除');
@@ -2917,9 +2948,9 @@ function describeBattleAction(events,{viewer,activeSide,before,after,turn,defini
   }
   for(const [id,e] of finalEnchant)if(!priorEnchant.has(id)&&!shownEffects.has(id)){
    const target=targetName(e.target,finalBoard);
-   add((target?target+'の':'')+e.cardId+'を付与');
+   add((target?target+'の':'')+ref(e.cardId)+'を付与');
   }
-  for(const [id,e] of priorEnchant)if(!finalEnchant.has(id)&&!shownEffects.has(id))add(e.cardId+'の効果が終了');
+  for(const [id,e] of priorEnchant)if(!finalEnchant.has(id)&&!shownEffects.has(id))add(ref(e.cardId)+'の効果が終了');
   for(const side of sides){
    if(!hiddenCard&&!manaEvents.has(side))resource(side,before?.players?.[side],after.players?.[side]);
    const next=after.players?.[side]?.kingHp,old=kingHP[side];
@@ -2937,7 +2968,7 @@ function describeBattleAction(events,{viewer,activeSide,before,after,turn,defini
  if(!title)return null;
  const result=defeated.length?defeated[0]+'が撃破された'+(defeated.length>1?'（計'+defeated.length+'体）':'')
   :lines.find(line=>line.summary)?.summary;
- return {title,summary:result?(short||title)+' → '+result:title,lines,card,turn:!!start};
+ return {title:parts(title),summary:plain(result?(short||title)+' → '+result:title),lines:lines.map(line=>parts(line.text)),card,turn:!!start};
 }
 
 function setLatestAction(text='直近の行動はありません'){
@@ -2945,6 +2976,7 @@ function setLatestAction(text='直近の行動はありません'){
  if(landscapeQuery.matches)positionBattleLog();
 }
 function restoreLatestAction(){
+ closeReader();
  const rows=$('log').querySelectorAll('[data-battle-action]');
  setLatestAction(rows[rows.length-1]?.dataset.summary);
 }
@@ -3046,18 +3078,26 @@ function presentHpNumbers(events,viewer,impacts=[...attackImpacts(events,viewer)
  }
 }
 
+function appendParts(node,parts){
+ for(const part of parts){
+  if(typeof part==='string'){node.append(part);continue;}
+  const button=document.createElement('button');
+  button.type='button';button.className='battleCardLink';button.textContent=part.id;
+  node.append(button);
+ }
+}
 function presentBattleAction(events,context){
  const action=describeBattleAction(events,context);
  if(!action)return;
  const row=document.createElement('div'),heading=document.createElement('div');
  row.dataset.battleAction='';row.dataset.revision=context.revision;row.dataset.summary=action.summary;
  if(action.turn)row.className='battleLogTurn';
- heading.className='battleLogHeading';heading.textContent=action.title;row.append(heading);
+ heading.className='battleLogHeading';appendParts(heading,action.title);row.append(heading);
  for(const line of action.lines){
   const result=document.createElement('div');
-  result.className='battleLogResult';result.textContent='→ '+line.text;row.append(result);
+  result.className='battleLogResult';result.append('→ ');appendParts(result,line);row.append(result);
  }
- appendBattleLog(row);setLatestAction(action.summary);
+ appendBattleLog(row);if(!context.tutorial)setLatestAction(action.summary);
  if(context.animate&&action.card&&action.card.side!==context.viewer&&['p','c'].includes(action.card.side)&&document.visibilityState==='visible'){
   const {cardId}=action.card,definition=context.definitions[cardId];
   if((definition.deckType??'normal')==='normal'&&['creature','spell','enchant'].includes(definition.type))enqueueOpponentCard(cardId,definition);
@@ -3307,6 +3347,7 @@ function makeBattleChoice(choice,viewer,key,kind,enabled,drawRequired){
  return popup;
 }
 function syncBattleChoice(choice,viewer,submit,enabled=true,drawRequired=false){
+ if(choice)closeReader();
  battleChoiceContext={choice,viewer,submit,enabled,drawRequired};
  const type=choice?.type??choice?.kind;
  const kind=type==='advanceDrawWait'?'advanceDraw':type;
@@ -4004,12 +4045,120 @@ const escape=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
  function creatureInfoHTML({piece:p,viewer,definition:d,power:current,display,range,abilityHTML='',description='',berserkDescription='基本攻撃力1.5倍（端数切り上げ）、移動・攻撃は前方1マスのみ。',cellEffects=[]}){
   return `<div class="infoName creatureInfoName">${escape(p.type)}</div><div class="creatureBasics">`+infoLine(`${p.side===viewer?'自軍':'敵軍'} / コスト ${p.generatedToken||d.token?'—':d.cost??'—'}`)+infoLine(`HP ${p.hp} / ${d.hp}　ATK ${current.total}（基本 ${current.base}${current.dancer?` / 踊り子 +${current.dancer}`:''}${current.pack?` / 味方 +${current.pack}`:''}${current.commander?` / 戦術指揮官 +${current.commander}`:''}${current.growth?` / 蓄積 ${current.growth>0?'+':''}${current.growth}`:''}）`)+infoLine(`${display.move.label} / ${display.attack.label}`)+range+'</div>'+(p.paralyzed?infoLine('衰弱：次の自軍ターン開始時に移動権・攻撃権が回復しません。'):'')+(p.poisonTurns>0?infoLine(`毒：残り${p.poisonTurns}ターン。自軍ターン開始時に1点のダメージ。`):'')+abilityHTML+(description?`<div class="infoEffect">${escape(description)}</div>`:'')+(p.berserk>0?`<div class="infoEffect">バーサーク：残り${p.berserk}ターン<br>${escape(berserkDescription)}</div>`:'')+(current.battle?`<div class="infoEffect">決戦：${current.battleTurns.map(t=>t+'T').join('・')} / ATK +${current.battle}</div>`:'')+cellEffects.map(e=>`<div class="infoEffect">このマス：${escape(e.cardId)} 残り${e.remainingTurns}ターン<br>${escape(e.description||'')}</div>`).join('');
  }
- function graveyardHTML(cards,label){const counts=new Map();for(const c of cards)counts.set(c.cardId,(counts.get(c.cardId)||0)+1);return `<div class="infoName">${escape(label)}の墓地 🪦${cards.length}</div>`+(cards.length?[...counts].map(([id,n])=>infoLine(`${id} ×${n}`)).join(''):infoLine('墓地は空です。'))+infoLine('カードは元の持ち主の墓地に入ります。');}
+// Keep explicit references for legacy ability IDs. Never infer links from prose.
+function relatedHTML(d,definitions) {
+  const links = [
+    {ability:'guard_barricade',label:'生成',target:'バリケード'},
+    {ability:'promote_assassin',label:'変身先',target:'暗殺者'}
+  ].filter(r=>d.abilities?.includes(r.ability));
+  if (d.evolution) links.push({label:'進化先',target:d.evolution.to});
+  if (d.generatedCreature) links.push({
+    label:definitions[d.generatedCreature]?.deckType==='token'?'生成（トークン）':'生成',
+    target:d.generatedCreature
+  });
+  const buttons = links.filter(r=>definitions[r.target]).map(r=>
+    '<button type="button" data-related="'+escape(r.target)+'">'+r.label+'：'+escape(r.target)+'</button>');
+  return buttons.length ? '<div class="deckRelated">'+buttons.join('')+'</div>' : '';
+}
+function renderBaseCard(container,id,definitions,attributeCost) {
+  const d = definitions[id];
+  if (!d) return;
+  const normal = (d.deckType ?? 'normal') === 'normal';
+  const price = attributeCost ? (normal ? attributeCost(id) : '') : 'コスト '+(d.cost ?? '—');
+  container.innerHTML = '<div class="deckInfoTitle">《'+escape(id)+'》</div><div>'+{creature:'クリーチャー',spell:'スペル',enchant:'エンチャント'}[d.type]+
+    (price ? ' / '+price : '')+'</div>'+
+    (d.type==='creature' ? '<div class="deckInfoStats">HP '+d.hp+' ／ ATK '+d.atk+'</div>'+
+      rangePair({type:id,side:'p',berserk:0},(_,kind)=>(kind==='attack'?d.attack||d.move:d.move)||[]) : '')+
+    '<div class="deckInfoText">'+escape(d.description||'能力なし。')+'</div>'+
+    (normal ? '' : '<p class="deckInfoLocked">投入不可：'+(d.deckType==='token'?'生成トークン':'変身先カード')+'</p>')+
+    relatedHTML(d,definitions);
+  renderCreatureDetailImage(container,d.type==='creature'?id:null,'infoCreatureBackdrop deckCreatureBackdrop');
+  container.scrollTop=0;
+}
+
+// A read-only layer. Never reuse a live card/target selection to navigate it.
+let readerSource,trail=[];
+function closeReader(){
+ trail=[];
+ $('battleReader')?.remove();
+ $('infoPanel')?.classList.remove('readingCard');
+}
+function bindReader(source){
+ readerSource=source;
+ document.addEventListener('click',event=>{
+  const el=event.target.closest('button');
+  if(el?.matches('#log .battleCardLink,#infoPanel .battleCardLink,#battleReader [data-related]')){
+   if(source.blocked())return;
+   // The visible label is the complete public ID, including in restored Undo HTML.
+   const id=el.dataset.related??el.textContent;
+   if(!Object.hasOwn(source.definitions,id))return;
+   if(el.closest('#log')){
+    // Switching log entries replaces only the current card, not a grave list below it.
+    const index=trail.findIndex(item=>item.id);
+    if(index>=0)trail.length=index;
+    else if(trail.length)trail.at(-1).top=$('readerBody').scrollTop;
+   }
+   else if(el.closest('#infoContent'))trail=[{tutorialGrave:true}];
+   else if(trail.length)trail.at(-1).top=$('readerBody').scrollTop;
+   trail.push({id});paintReader();
+  }else if(el?.matches('#readerBack')){
+   trail.pop();paintReader();
+  }else if(trail.length&&event.target.closest('#board,#hand,.king,.royalPedestal,#endTurn,.statusButton,#showEffects')){
+   closeReader();
+  }
+ },true);
+}
+function openGraveyard(side){
+ if(readerSource.blocked())return;
+ trail=[{side}];paintReader();
+}
+function refreshReader(){
+ if(!trail.length)return;
+ if(readerSource.blocked()){closeReader();return;}
+ const entry=trail.at(-1);
+ if(entry.side){
+  const cards=readerSource.grave(entry.side);
+  if(entry.signature!==JSON.stringify(cards.map(c=>c.cardId))){
+   entry.top=$('readerBody').scrollTop;paintReader();
+  }
+ }
+}
+function paintReader(){
+ const entry=trail.at(-1);
+ if(!entry||entry.tutorialGrave){closeReader();return;}
+ let layer=$('battleReader');
+ if(!layer){
+  layer=document.createElement('section');layer.id='battleReader';
+  layer.innerHTML='<button type="button" id="readerBack"></button><div id="readerBody" class="infoContent"></div>';
+  $('infoPanel').append(layer);$('infoPanel').classList.add('readingCard');
+ }
+ const body=$('readerBody'),previous=trail.at(-2);
+ $('readerBack').textContent='‹ '+(!previous?'元に戻る':previous.id?'前のカード':'墓地一覧へ戻る');
+ if(entry.side){
+  const cards=readerSource.grave(entry.side);
+  entry.signature=JSON.stringify(cards.map(c=>c.cardId));
+  renderCreatureDetailImage(body,null);
+  body.innerHTML=graveyardHTML(cards,readerSource.label(entry.side));
+ }else renderBaseCard(body,entry.id,readerSource.definitions,readerSource.price?.());
+ body.scrollTop=entry.top||0;
+}
+
+function graveyardHTML(cards,label){
+ const counts=new Map();
+ for(const {cardId} of cards)counts.set(cardId,(counts.get(cardId)||0)+1);
+ const rows=Array.from(counts,([id,n])=>{
+  const name=Object.hasOwn(readerSource.definitions,id)
+   ?'<button type="button" class="battleCardLink">'+escape(id)+'</button>':escape(id);
+  return '<div class="infoLine">'+name+' ×'+n+'</div>';
+ });
+ return '<div class="infoName">'+escape(label)+'の墓地 🪦'+cards.length+'</div>'+
+  (rows.length?rows.join(''):infoLine('墓地は空です。'))+infoLine('カードは元の持ち主の墓地に入ります。');
+}
  function globalEffectsHTML(cards){return `<div class="infoName">全体エンチャント 🔮${cards.length}</div>`+(cards.length?cards.map(c=>`<button type="button" class="globalEnchantButton" data-effect-detail="${escape(c.instanceId)}">《${escape(c.cardId)}》${c.remainingTurns!=null?`　残り${c.remainingTurns}ターン`:''}</button>`).join(''):infoLine('効果中の全体エンチャントはありません。'));}
  function globalDetailHTML(card,definition,description){return card?`<div class="infoName">${escape(card.cardId)}</div>`+infoLine(`全体エンチャント / コスト ${definition?.cost??'-'}`)+(card.remainingTurns!=null?infoLine(`残り ${card.remainingTurns}ターン`):'')+`<div class="infoEffect">${escape(description||'')}</div><button type="button" class="useCardButton" data-effects-back>一覧に戻る</button>`:`<div class="infoName">全体エンチャント</div>`+infoLine('このエンチャントの効果は終了しました。');}
  function bindInfoScroll(){const panel=$('infoContent'),up=$('infoScrollUp'),down=$('infoScrollDown');if(!panel||!up||!down)return ()=>{};const update=()=>{const r=panel.getBoundingClientRect(),can=panel.scrollHeight>panel.clientHeight+3;for(const [el,on,y]of [[up,can&&panel.scrollTop>3,r.top+4],[down,can&&panel.scrollTop+panel.clientHeight<panel.scrollHeight-3,r.bottom-20]]){el.classList.toggle('show',on);el.style.left=(r.left+r.width/2-8)+'px';el.style.top=y+'px';}};panel.addEventListener('scroll',update,{passive:true});window.addEventListener('resize',update);if(typeof ResizeObserver!=='undefined')new ResizeObserver(update).observe(panel);return update;}
  function hitBurst(element,{id,remaining=710}={}){if(!element||matchMedia('(prefers-reduced-motion: reduce)').matches)return;element.querySelectorAll('.sharedHitBurst').forEach(n=>n.remove());const burst=document.createElement('span');burst.className='sharedHitBurst';burst.textContent='✴️';burst.dataset.hitFx=String(id);burst.style.animationDuration=Math.max(80,remaining)+'ms';element.append(burst);return burst;}
-globalThis.NormalGameUI=Object.freeze({setNotice,renderDetailStatus,cardUseReason,mandatoryPrompt,dispelEffectLabel,creaturePairGuide,paidAbilityReason,paidAbilitySelection,startPlayPresentation,presentBattleAction,syncBattleChoice,presentAdvanceRewards,attackImpacts,presentHpNumbers,clearAttackDamage,presentBattleOutcome,clearBattleOutcome,battleLogNotice,restoreLatestAction,tutorialSelectors,refreshTutorialGeometry,presentTutorial,clear(){battleChoiceContext=null;globalThis.CardResourceUI?.clear();current=null;detailContext=null;detailNotice=null;statusPhase.clear();clearAttackDamage();clearBattleOutcome();clearOpponentCards();cancelTurnPresentation();SummonPresentation.clear();},renderPieces,creatureDisplay,ACTION_SVG,positionRoyalPedestals,landscapeRoyalResourceGroup,cardHTML,rangeDiagram,rangePair,requestCreatureAsset,renderCreatureDetailImage,createVisualSettings,renderTurn,bindHandScroll,attackStatus,creatureInfoHTML,graveyardHTML,globalEffectsHTML,globalDetailHTML,bindInfoScroll,hitBurst,showOpening,showTurn,turnPresentationBusy,cancelTurnPresentation,clearOpponentCards});
+globalThis.NormalGameUI=Object.freeze({renderBaseCard,bindReader,openGraveyard,closeReader,refreshReader,setNotice,renderDetailStatus,cardUseReason,mandatoryPrompt,dispelEffectLabel,creaturePairGuide,paidAbilityReason,paidAbilitySelection,startPlayPresentation,presentBattleAction,syncBattleChoice,presentAdvanceRewards,attackImpacts,presentHpNumbers,clearAttackDamage,presentBattleOutcome,clearBattleOutcome,battleLogNotice,restoreLatestAction,tutorialSelectors,refreshTutorialGeometry,presentTutorial,clear(){battleChoiceContext=null;closeReader();globalThis.CardResourceUI?.clear();current=null;detailContext=null;detailNotice=null;statusPhase.clear();clearAttackDamage();clearBattleOutcome();clearOpponentCards();cancelTurnPresentation();SummonPresentation.clear();},renderPieces,creatureDisplay,ACTION_SVG,positionRoyalPedestals,landscapeRoyalResourceGroup,cardHTML,rangeDiagram,rangePair,requestCreatureAsset,renderCreatureDetailImage,createVisualSettings,renderTurn,bindHandScroll,attackStatus,creatureInfoHTML,graveyardHTML,globalEffectsHTML,globalDetailHTML,bindInfoScroll,hitBurst,showOpening,showTurn,turnPresentationBusy,cancelTurnPresentation,clearOpponentCards});
 })();
 </script><script>
 (function(){const modules={"./game-core.cjs":function(module,exports,require){
@@ -6741,6 +6890,7 @@ const TutorialController={
   render();this.showCurrentExplanation();$('tutorialCoach').classList.add('show');
  },
  showExplanation(step,history){
+  NormalGameUI.closeReader();
   this.historyViewing=history;
   $('tutorialStep').textContent='step'+step.step;
   $('tutorialText').textContent=step.text;
@@ -7196,38 +7346,15 @@ const DeckCatalog = (() => {
       if (target) scroller.scrollBy(0, target.getBoundingClientRect().top - y);
     };
   }
-  return {mount,anchor};
+  function stats(d) {
+    if (d.type !== 'creature') return '';
+    return ' <span class="deckBaseStats"><span aria-label="ATK '+d.atk+'">⚔︎ '+d.atk+'</span> <span aria-label="HP '+d.hp+'">♥ '+d.hp+'</span></span>';
+  }
+  return {mount,anchor,stats};
 })();
 
-// Keep explicit references for legacy ability IDs. Never infer links from prose.
-function relatedHTML(d) {
-  const links = [
-    {ability:'guard_barricade',label:'生成',target:'バリケード'},
-    {ability:'promote_assassin',label:'変身先',target:'暗殺者'}
-  ].filter(r=>d.abilities?.includes(r.ability));
-  if (d.evolution) links.push({label:'進化先',target:d.evolution.to});
-  if (d.generatedCreature) links.push({
-    label:CARD_DEFINITIONS[d.generatedCreature]?.deckType==='token'?'生成（トークン）':'生成',
-    target:d.generatedCreature
-  });
-  const buttons = links.filter(r=>CARD_DEFINITIONS[r.target]).map(r=>
-    '<button type="button" data-related="'+r.target+'">'+r.label+'：'+r.target+'</button>');
-  return buttons.length ? '<div class="deckRelated">'+buttons.join('')+'</div>' : '';
-}
 function renderDeckDetail(container,id,attributeCost) {
-  const d = CARD_DEFINITIONS[id];
-  if (!d) return;
-  const normal = d.deckType === 'normal';
-  const price = attributeCost ? (normal ? attributeCost(id) : '') : 'コスト '+(d.cost ?? '—');
-  container.innerHTML = '<div class="deckInfoTitle">《'+id+'》</div><div>'+DeckCardKinds[d.type].label+
-    (price ? ' / '+price : '')+'</div>'+
-    (d.type==='creature' ? '<div class="deckInfoStats">HP '+d.hp+' ／ ATK '+d.atk+'</div>'+
-      rangePair({type:id,side:'p',berserk:0}) : '')+
-    '<div class="deckInfoText">'+(d.description||'能力なし。')+'</div>'+
-    (normal ? '' : '<p class="deckInfoLocked">投入不可：'+(d.deckType==='token'?'生成トークン':'変身先カード')+'</p>')+
-    relatedHTML(d);
-  NormalGameUI.renderCreatureDetailImage(container,d.type==='creature'?id:null,'infoCreatureBackdrop deckCreatureBackdrop');
-  container.scrollTop=0;
+  NormalGameUI.renderBaseCard(container,id,CARD_DEFINITIONS,attributeCost);
 }
 
 const DeckCardKinds=Object.freeze({creature:{label:'クリーチャー',icon:'♟️'},spell:{label:'スペル',icon:'⚡️'},enchant:{label:'エンチャント',icon:'🔮'}});
@@ -7362,7 +7489,7 @@ const DeckBuilder={selected:null,dirty:false,
  const list=document.getElementById('deckCardList'),total=DeckValidation.total(this.slot.draft);
  const restore=reset?()=>{list.scrollTop=0}:DeckCatalog.anchor(list,list);
  const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
- list.innerHTML=this.catalog(this.slot.draft).map(({id,d})=>{const n=this.slot.draft[id]||0,normal=d.deckType==='normal';return '<div class="deckRow" data-card="'+esc(id)+'"><button class="deckCardName" data-select="'+esc(id)+'">'+(DeckCardKinds[d.type]?.icon||'')+' '+esc(id)+' <small>('+(d.cost??'—')+')</small></button>'+(normal?'<div class="deckControls"><button data-delta="-1" '+(n<=0?'disabled':'')+' aria-label="'+esc(id)+'を減らす">−</button><span class="deckQty">'+n+'</span><button data-delta="1" '+(n>=DeckValidation.LIMIT||total>=DeckValidation.SIZE?'disabled':'')+' aria-label="'+esc(id)+'を増やす">＋</button></div>':'<span class="deckLocked">投入不可</span>')+'</div>';}).join('')||'<p>該当するカードはありません。</p>';restore();
+ list.innerHTML=this.catalog(this.slot.draft).map(({id,d})=>{const n=this.slot.draft[id]||0,normal=d.deckType==='normal';return '<div class="deckRow" data-card="'+esc(id)+'"><button class="deckCardName" data-select="'+esc(id)+'">'+(DeckCardKinds[d.type]?.icon||'')+' '+esc(id)+' <small>('+(d.cost??'—')+')</small>'+DeckCatalog.stats(d)+'</button>'+(normal?'<div class="deckControls"><button data-delta="-1" '+(n<=0?'disabled':'')+' aria-label="'+esc(id)+'を減らす">−</button><span class="deckQty">'+n+'</span><button data-delta="1" '+(n>=DeckValidation.LIMIT||total>=DeckValidation.SIZE?'disabled':'')+' aria-label="'+esc(id)+'を増やす">＋</button></div>':'<span class="deckLocked">投入不可</span>')+'</div>';}).join('')||'<p>該当するカードはありません。</p>';restore();
  },
  renderInfo(){renderDeckDetail(document.getElementById('deckInfoBody'),this.selected);}
 };
@@ -7731,7 +7858,7 @@ function consumeBoardCard(side,index,expectedCardId,expectedType){
  R3Cards.stage(S,side,index);S.manaBySide[side]-=def.cost;return true;
 }
 function sendToGraveyard(cardId,owner,instanceId){if(!CARD_DEFINITIONS[cardId]||!S.graveyards[owner])throw Error("墓地へ送れないカード: "+cardId);S.graveyards[owner].push({instanceId:instanceId??R3Cards.allocate(S),cardId,owner,zone:"graveyard"});}
-function showGraveyard(side){S.card=null;S.piece=null;S.teleportSource=null;delete S.teleportIdentity;S.dispelTarget=null;S.inspect={kind:"graveyard",side};render();}
+function showGraveyard(side){if(!TutorialController.active)return NormalGameUI.openGraveyard(side);S.card=null;S.piece=null;S.teleportSource=null;delete S.teleportIdentity;S.dispelTarget=null;S.inspect={kind:"graveyard",side};render();}
 function activeGlobalEnchantments(){return S.enchantments.filter(card=>card.zone==="global");}
 function showGlobalEnchantments(){S.card=null;S.piece=null;S.teleportSource=null;delete S.teleportIdentity;S.dispelTarget=null;S.inspect={kind:"globalEnchantments"};render();}
 function showGlobalEnchantmentCard(instanceId){instanceId=Number(instanceId);const card=activeGlobalEnchantments().find(card=>card.instanceId===instanceId);if(!card)return showGlobalEnchantments();S.card=null;S.piece=null;S.inspect={kind:"globalEnchantmentCard",instanceId};render();}
@@ -7759,11 +7886,15 @@ function sh(a){for(let i=a.length-1;i;i--){let j=Math.floor(GameCore.random()*(i
 function defaultDeck(){const a=Object.entries(CARD_DEFINITIONS).filter(([,card])=>card.deckType==="normal").flatMap(([name,card])=>Array(card.deckCount||0).fill(name));if(a.length!==40)throw Error("標準デッキ枚数が40枚ではありません: "+a.length);return sh(a)}
 function playerDeck(){const a=DeckRepository.toCardIds(DeckRepository.loadConfirmed());if(!a||a.length!==40)return defaultDeck();return sh(a)}
 function deck(){return defaultDeck()}
-function log(x){if(!TutorialController.active)return;$("log").innerHTML+="<div>"+x+"</div>";$("log").scrollTop=$("log").scrollHeight}
+function log(){}
 // CPU presentation adapter. Core candidates determine availability; reasons only explain it.
 function cpuNoticeScope(){return JSON.stringify([S.side,S.turn,S.card,S.hand[S.card],S.piece,S.board[S.piece]?.sourceInstanceId,S.inspect,S.teleportSource,S.sorcererMode,S.kingAttackMode,S.tokenPlacement?.cell,S.pendingChoice?.type,S.gameOver,S.manaBySide,S.board.map(p=>p?[p.sourceInstanceId,p.hp,p.m,p.a]:null),S.enchantments,TutorialController.active?TutorialController.phase:null]);}
 function msg(x,kind='error'){NormalGameUI.setNotice(x,cpuNoticeScope(),kind);}
+NormalGameUI.bindReader({definitions:CARD_DEFINITIONS,grave:side=>S.graveyards[side],
+ label:side=>side==='p'?'あなた':'CPU',price:()=>S.attributeMana?AttributeManaScreen.text:null,
+ blocked:()=>S.gameOver||S.pendingChoice||S.pendingSummon||S.tokenPlacement});
 function syncCpuSelectionStatus(){
+ NormalGameUI.refreshReader();
  const browsingOther=['graveyard','globalEnchantments','globalEnchantmentCard'].includes(S.inspect?.kind),card=!browsingOther&&S.card!==null?S.hand[S.card]:null,d=CARD_DEFINITIONS[card];
  const query=d?GameCore.selectedTargets():null;
  const reason=d?NormalGameUI.cardUseReason({available:query.choices.length>0,active:S.side==='p',paused:S.gameOver,sealed:d.type==='spell'&&spellsBlocked('p'),cost:d.cost,mana:S.mana}):'';
@@ -7813,11 +7944,11 @@ function presentCpuBattleAction(result,initial=false){
  if(events.some(e=>e.type==='card:drawn'&&e.reason==='advance-reward'))clearOneStepUndo();
  if(state.server.gameOver)NormalGameUI.cancelTurnPresentation();
  else NormalGameUI.presentAdvanceRewards(events,'p',false,()=>{render();updateUndoButton();});
- if(TutorialController.active){TutorialController.onBattleEvents(events);return;}
+ if(TutorialController.active)TutorialController.onBattleEvents(events);
  // An empty guardian revision is a staged choice. Keep the pre-command
  // snapshot until the committed events for the original action arrive.
  if(events.length)NormalGameUI.presentBattleAction(events,{viewer:'p',activeSide:state.activeSide,before:initial?null:cpuBattleBefore,
-  after:state,definitions:CARD_DEFINITIONS,revision,animate:!S.gameOver});
+  after:state,definitions:CARD_DEFINITIONS,revision,tutorial:TutorialController.active,animate:!TutorialController.active&&!S.gameOver});
  rememberCpuBattleBoard();
 }
 
@@ -9718,7 +9849,7 @@ document.querySelectorAll('[data-cpu-speed]').forEach(button=>button.onclick=()=
 document.addEventListener('click',event=>{
  if(!TutorialController.active)return;
  const target=event.target.closest('button,[onclick],.card,.cell');if(!target)return;
- if(target.id==='settingsButton'||target.id==='settingsClose'||target.closest('#settingsOverlay [data-setting=view],#turnPopup .advanceDrawChoice')||target.matches('.graveButton')&&target.querySelector('#cGrave')&&TutorialController.allows('graveyard','c')||target.id==='tutorialNext'||target.id==='tutorialBack'||target.closest('.gameTopBar')&&target.textContent.includes('タイトルへ戻る')||target.closest('#hand')||target.closest('#board')||target.id==='enemyPedestal'||target.id==='playerPedestal'||target.matches('.king')||target.id==='endTurn'||target.matches('.useCardButton')&&TutorialController.current.action?.kind==='use')return;
+ if(target.id==='settingsButton'||target.id==='settingsClose'||target.closest('#settingsOverlay [data-setting=view],#turnPopup .advanceDrawChoice,.battleCardLink,#battleReader')||target.matches('.graveButton')&&target.querySelector('#cGrave')&&TutorialController.allows('graveyard','c')||target.id==='tutorialNext'||target.id==='tutorialBack'||target.closest('.gameTopBar')&&target.textContent.includes('タイトルへ戻る')||target.closest('#hand')||target.closest('#board')||target.id==='enemyPedestal'||target.id==='playerPedestal'||target.matches('.king')||target.id==='endTurn'||target.matches('.useCardButton')&&TutorialController.current.action?.kind==='use')return;
  event.preventDefault();event.stopImmediatePropagation();TutorialController.blockedMessage();
 },true);
 const tutorialOriginalUndo=undoOneAction;
@@ -10036,6 +10167,7 @@ globalThis.AttributeManaScreen = (() => {
       legend.setAttribute('aria-haspopup', 'dialog');
       const cost = document.createElement('small');
       cost.append(label(text(id), attr));
+      legend.insertAdjacentHTML('beforeend',DeckCatalog.stats(definitions[id]));
       legend.append(cost);
       const minus = button('−', () => change(id, -1, 'minus'), count === 0);
       const plus = button('＋', () => change(id, 1, 'plus'), count === 4 || total >= 40);
@@ -10296,6 +10428,6 @@ globalThis.AttributeManaScreen = (() => {
       start();
     }
   }
-  return {deckFor, pick, renderCard, getCardPayment, getFlexPayment, refresh, clearPayments, closeInspection};
+  return {text, deckFor, pick, renderCard, getCardPayment, getFlexPayment, refresh, clearPayments, closeInspection};
 })();
 </script></body></html>

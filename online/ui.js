@@ -6,6 +6,9 @@
  N.createVisualSettings({includeCPU:false});const updateHandScroll=N.bindHandScroll(),updateInfoScroll=N.bindInfoScroll();
  const opposite=s=>s==='p'?'c':'p';
  let state=null,selected=null,source=null,target=null,mode='combat',lastRevision=null,lastStatus=null,hadMatch=false,renderedRevision=null,renderGeneration=0;
+ N.bindReader({definitions:D,grave:side=>state.view.players[side].graveyard,
+  label:side=>side===state.view.viewer?'あなた':'相手',
+  blocked:()=>!state?.view||state.status!=='connected'||state.waitingRecovery||state.aborted||state.view.gameOver||state.view.choice});
  function clear(){if($('infoContent'))$('infoContent').scrollTop=0;selected=null;source=null;target=null;mode='combat';}
  const usable=()=>!!state?.view&&state.status==='connected'&&!state.inFlight&&!state.view.gameOver&&!state.aborted&&!N.turnPresentationBusy();
  // Presentation only: the existing usable()/submit guards remain authoritative.
@@ -96,7 +99,6 @@
     }else line(v.activeSide!==v.viewer?'自分の手番に使用できます。':'現在選べる対象がありません。');
    }
    const awakened=v.enchantments.some(e=>e.cardId==='王の覚醒'&&e.target?.side===selected.side&&e.remainingTurns>0);if(awakened){line(`王の攻撃：${v.kingAction[selected.side]?.awaken_attack||0}/1回（攻撃力5）`);if(v.kingAction[selected.side]?.awaken_attack)line('このターンは攻撃済み');}if(own&&v.options.some(o=>o.action.abilityId==='awaken_attack')){const b=button(mode==='ability'?'王の攻撃を解除':'攻撃',()=>{mode=mode==='ability'?'combat':'ability';render(state);},!usable());b.id='useAbility';b.className='useCardButton';actions.append(b);}}
-  else if(selected?.kind==='grave'){info.innerHTML=N.graveyardHTML(v.players[selected.side].graveyard,selected.side===v.viewer?'あなた':'相手');}
   else if(selected?.kind==='effects'){info.innerHTML=N.globalEffectsHTML(v.enchantments.filter(e=>e.target?.kind==='global'));}
   else if(selected?.kind==='effect-detail'){const e=v.enchantments.find(e=>String(e.instanceId)===String(selected.id)&&e.target?.kind==='global');info.innerHTML=N.globalDetailHTML(e,D[e?.cardId],D[e?.cardId]?.description);}
   else if(selected?.kind==='cell'){title((Math.floor(selected.cell/5)+1)+'行 '+(selected.cell%5+1)+'列');if(!v.enchantments.some(e=>e.target?.k===selected.cell))line('確認できるエンチャントはありません。');for(const e of v.enchantments.filter(e=>e.target?.k===selected.cell)){line(e.cardId+' 残り'+e.remainingTurns+'ターン');description(e.cardId);}}
@@ -162,7 +164,8 @@
   for(const [id,value]of Object.entries({ownHp:own.kingHp,enemyHp:other.kingHp,ownMana:own.mana+'/'+own.maxMana,enemyMana:other.mana+'/'+other.maxMana,ownGrave:own.graveyard.length,enemyGrave:other.graveyard.length}))$(id).textContent=value;
   $('ownKing').textContent='あなたの王 HP '+own.kingHp;$('enemyKing').textContent='相手の王 HP '+other.kingHp;
   for(const e of document.querySelectorAll('[data-king]')){const side=e.dataset.king==='own'?v.viewer:enemy;if(e.tagName==='BUTTON')e.disabled=!enabled;e.onclick=()=>king(side);e.classList.toggle('spellTarget',enabled&&options().some(o=>atKing(o.action,side)));e.classList.toggle('attackable',enabled&&options().some(o=>o.action.type==='attack_king'&&side===enemy));}
-  for(const e of document.querySelectorAll('[data-grave]'))e.onclick=()=>{clear();selected={kind:'grave',side:e.dataset.grave==='own'?v.viewer:enemy};render(state);};
+  for(const e of document.querySelectorAll('[data-grave]'))e.onclick=()=>N.openGraveyard(e.dataset.grave==='own'?v.viewer:enemy);
+  N.refreshReader();
   $('showEffects').onclick=()=>{clear();selected={kind:'effects'};render(state);};
   const opts=options(),board=$('board'),combat=enabled&&selected?.kind==='piece'&&mode==='combat'?C.queryCombat(v,selected.cell,v.activeSide,D):null;board.replaceChildren();for(let i=0;i<25;i++){const k=v.viewer==='p'?i:24-i,p=v.board[k],e=button('',()=>cell(k),!enabled);e.className='cell';e.dataset.cell=k;e.setAttribute('aria-label',(Math.floor(k/5)+1)+'行'+(k%5+1)+'列'+(p?' '+p.type+' HP '+p.hp+' ATK '+v.power[k]:''));e.setAttribute('aria-disabled',String(!enabled));
    if(selected?.kind==='piece'&&selected.cell===k)e.classList.add('selected');const at=enabled?opts.filter(o=>atCell(o.action,k,v)):[],move=at.some(o=>o.action.type==='move'),attack=at.some(o=>['attack_creature','activate_ability'].includes(o.action.type));if(at.length)e.classList.add('legal');const previewMove=!!combat?.moves.includes(k),previewAttack=!!combat?.attackRange.includes(k);if(previewMove||previewAttack)e.classList.add(previewMove&&previewAttack?'bothTarget':previewMove?'moveTarget':'attackTarget');else if(at.length)e.classList.add(move&&attack?'bothTarget':move?'moveTarget':attack?'attackTarget':at.some(o=>['summon','chooseTokenCell','chooseGuardian'].includes(o.action.type))?'summonTarget':'spellTarget');
