@@ -732,7 +732,7 @@ body.tutorial-mode #app{padding-bottom:240px}
 #deckBuilderScreen .deckBuilderShell{width:min(1160px,100%)}
 #deckBuilderScreen button,#deckBuilderScreen select,#deckBuilderScreen input:not([type=checkbox]){font:inherit;min-height:40px;border:1px solid #64758c;border-radius:6px;background:#202c3d;color:#f4f7fc;padding:6px 9px;box-sizing:border-box}
 #deckBuilderScreen button:disabled{opacity:.4}#deckBuilderScreen button:focus-visible{outline:3px solid #91c6ff}
-.deckManagement,.deckFilters{display:flex;flex-wrap:wrap;align-items:end;gap:8px;margin:10px 0}.deckManagement label,.deckFilters label{display:flex;flex-direction:column;gap:3px;font-size:14px}.deckManagement input{width:190px}.deckFilters label:has([type=checkbox]){flex-direction:row;align-self:center;align-items:center}
+.deckManagement{display:flex;flex-wrap:wrap;align-items:end;gap:8px;margin:10px 0}.deckManagement label{display:flex;flex-direction:column;gap:3px;font-size:14px}.deckManagement input{width:190px}
 #deckUse{background:#285b8b!important}#deckBuilderNotice{padding:8px;border:1px solid #6a7b93;min-height:24px}#deckBuilderNotice.unsaved{color:#ffd9a0;border-color:#e0a459}
 #deckBuilderScreen .deckBuilderGrid{grid-template-columns:minmax(280px,1.2fr) minmax(260px,1fr);align-items:start;gap:12px}
 #deckBuilderScreen .deckCardList{max-height:62dvh;overflow:auto;overscroll-behavior:contain;min-width:0}
@@ -760,11 +760,32 @@ body.tutorial-mode #app{padding-bottom:240px}
 @media(orientation:portrait){#deckBuilderScreen{--deck-list-extra:102px}}
 /* List max-height is content height: add its 2px border and 42px heading once. */
 @media(orientation:landscape){#deckBuilderScreen .deckInfoPanel{max-height:calc(var(--deck-list-base) + 2px + 42px)}}
-#deckInfoBody{position:relative;isolation:isolate}
-#deckInfoBody>*:not(.deckCreatureBackdrop){position:relative;z-index:1}
-#deckInfoBody>.deckCreatureBackdrop{top:0;right:0;width:100%;height:100%;max-width:100%;transform:none;object-fit:contain;object-position:center;opacity:.25}
+:is(#deckInfoBody,#attributeDetailBody){position:relative;isolation:isolate}
+:is(#deckInfoBody,#attributeDetailBody)>*:not(.deckCreatureBackdrop){position:relative;z-index:1}
+:is(#deckInfoBody,#attributeDetailBody)>.deckCreatureBackdrop{top:0;right:0;width:100%;height:100%;max-width:100%;transform:none;object-fit:contain;object-position:center;opacity:.25}
 
 #cpuDeckChoice{display:block;max-width:100%;font-size:16px;margin-top:6px}
+
+/* Shared, compact catalogue controls. Leave list and detail heights unchanged. */
+.deckCatalog{display:grid;grid-template-columns:minmax(10em,1fr) auto auto auto;align-items:center;gap:6px 10px;margin:12px 0 8px;font-size:14px}
+.deckCatalog .catalogOptions:not([hidden]){grid-column:1/-1;display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;padding:10px;border-radius:9px;background:#192333;border:1px solid #485d77}
+.deckCatalog label{display:flex;align-items:center;gap:5px}
+.deckCatalog .catalogCount{color:#badbff;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+.deckCatalog button{margin:0;min-height:40px;font-size:14px;padding:6px 9px;white-space:nowrap}
+.deckCatalog .catalogToggle::after{content:' ▾'}
+.deckCatalog .catalogToggle[aria-expanded=true]::after{content:' ▴'}
+:is(#deckBuilderScreen,#attributeSetup) .deckCatalog button.filtered{background:#275584;border-color:#95c7ff}
+:is(#deckBuilderScreen,#attributeSetup) .deckCatalog input[type=search]{min-width:0;width:100%;font-size:16px;min-height:40px;padding:6px 10px}
+.deckCatalog input[type=search]::placeholder{color:#b8c6d8}
+.deckCatalog input[type=checkbox]{width:18px;height:18px;margin:0}
+@media(max-width:580px){
+ .deckCatalog{grid-template-columns:1fr auto auto;gap:6px}
+ .deckCatalog input[type=search]{grid-column:1/-1}
+ .deckCatalog .catalogOptions:not([hidden]){gap:6px 10px;padding:6px}
+}
+
+:is(#attributeSetup,#deckBuilderScreen) .deckCatalog select{min-height:38px;font-size:16px;box-sizing:border-box}
+.deckCatalog label:has([type=checkbox]){min-height:38px}
 /* The existing SVG is the king fallback when no PNG has loaded. The legacy
    image switch hid it with display:none even after resetting its opacity. */
 body:not(.king-external-loaded) .crownModel .crownSvg{display:block!important}
@@ -1262,6 +1283,25 @@ body.attribute-mana-page #app .manaStat :is(.manaOwner,.manaGlyph,b){display:non
 #app .attributePool .attributeUsed{color:#fff3b3}
 .attributeColor.red{color:#ff9b91}.attributeColor.blue{color:#8cd2ff}.attributeColor.neutral{color:#e3e7ed}
 body.attribute-mana-page #hand .attributeCost{font-size:11px;line-height:1.25;white-space:normal}
+#attributeSetup .attributeCardDetail{min-width:0;text-align:left;padding:6px 8px;border:1px solid #465a74;background:#1d2939;border-radius:7px;color:#fff;overflow-wrap:anywhere;font-size:15px}
+.attributeCardDetail small{font-size:12px;line-height:1.5}
+#attributeDetail{width:min(470px,94vw);padding:0;border:1px solid #657f9d;background:#172130;color:#f4f7fc;border-radius:12px}
+#attributeDetail[open]{display:flex;flex-direction:column;max-height:90dvh;overflow:hidden}
+#attributeDetail::backdrop{background:#070d18bb}
+#attributeDetail button{font-size:14px;min-height:40px;margin:0;padding:6px 10px}
+#attributeDetail button[hidden]{display:none}
+#attributeDetailBody{padding:14px;overflow:auto;overscroll-behavior:contain}
+#attributeDetailBody .deckRelated{margin-top:10px}
+#attributeDetailBody .deckInfoText{font-size:15px}
+#attributeDetailBody .deckInfoLocked{color:#ffdb97}
+#attributeSetup #attributeResetDeck{background:#27303f;border:1px solid #66778d;font-size:14px}
+
+#attributeDetailBody .rangeSection{background:#0a132466;border-radius:7px;padding:5px}
+#attributeDetailBody .rangeTitle{font-size:12px}
+#attributeDetailBody .rangeCell{font-size:14px;font-weight:700;box-shadow:inset 0 0 0 .5px #b1c6eb40}
+#attributeDetailBody .rangeGrid{margin-top:4px}
+#attributeDetailBody .deckInfoText{margin-top:8px}
+#attributeDetailBody .rangeNote{font-size:11px}
 </style><style>dialog.surrenderConfirm{max-width:min(90vw,420px);border:2px solid #bfa76a;border-radius:14px;padding:24px;background:#182432;color:#fff;box-shadow:0 12px 50px #0009}dialog.surrenderConfirm::backdrop{background:#0009}.surrenderActions{display:flex;flex-wrap:wrap;gap:12px;margin-top:20px}#surrenderClose{position:absolute;right:8px;top:6px;background:transparent}#surrenderContinue:focus-visible,#surrenderConfirm:focus-visible{outline:3px solid #ffe095;outline-offset:3px}#surrenderGame[hidden]{display:none!important}</style><style>.resultActions{display:flex;flex-wrap:wrap;justify-content:center;gap:12px}.resultActions button[hidden]{display:none!important}</style>
 <script>// Keep the trial's UI, sound and deck storage separate, including on replay.
 const isAttributeManaPage = new URLSearchParams(location.search).get('mode') === 'attribute-mana';
@@ -1283,7 +1323,7 @@ globalThis.cpuSessionStorage = cpuPageStorage('sessionStorage');
 </head><body>
 <div id="titleScreen">
   <h1 class="titleLogo">CARD×TACTICS</h1>
-  <div class="titleVersion" data-build="p3-advance-choice-hero-v84">ver p3-advance-choice-hero-v84</div>
+  <div class="titleVersion" data-build="p3-deck-search-v85">ver p3-deck-search-v85</div>
   <p id="benchmarkTrialLabel">クリーチャー基準・試験版</p><div class="titleMenu">
     <button type="button" onclick="startTutorial()">チュートリアル</button>
     <p class="activeDeckLabel" role="status"></p><p id="cpuDeckTitle" role="status"></p><button id="cpuTitleSettings" type="button">CPU設定</button><button id="storyEntry" type="button">ストーリー</button><a id="attributeEntry" href="./?mode=attribute-mana">属性マナ試作</a><button type="button" onclick="startGameScreen()">ゲームプレイ</button><a id="onlineEntry" href="./online/" style="padding:12px;background:#4d86c7;color:white;border-radius:10px">オンライン対戦</a>
@@ -1300,7 +1340,7 @@ globalThis.cpuSessionStorage = cpuPageStorage('sessionStorage');
 <div class="deckCodeGrid"><section aria-label="コードの書き出し"><h2>編集中のデッキを書き出す</h2><button id="deckExport">コードを書き出す</button><p id="deckExportStatus" role="status"></p><label for="deckExportText">共有コード（選択して手動コピーもできます）</label><textarea id="deckExportText" readonly rows="4" spellcheck="false"></textarea><button id="deckCopy" disabled>コードをコピー</button><p id="deckCopyStatus" role="status"></p></section>
 <section aria-label="コードの読み込み"><h2>コードを読み込む</h2><label for="deckImportText">コードを貼り付け</label><textarea id="deckImportText" rows="4" maxlength="8192" spellcheck="false"></textarea><button id="deckImportCheck">確認</button><p id="deckImportStatus" role="status"></p><div id="deckImportPreview"></div><button id="deckImportSave" disabled>新しいデッキとして保存</button></section></div></details>
 <details><summary>デッキ保存の診断</summary><p>この端末内の直近40件。保存キーの有無・成否・版・起動先だけを記録し、自動送信しません。デッキ名・カード内容は含みません。</p><textarea id="deckStorageDiagnostic" readonly rows="8" aria-label="デッキ保存の診断"></textarea></details>
-<div class="deckFilters"><label>カード名<input id="deckSearch" type="search"></label><label>種類<select id="deckType"><option value="">すべて</option><option value="creature">クリーチャー</option><option value="spell">スペル</option><option value="enchant">エンチャント</option></select></label><label>コスト<select id="deckCost"><option value="">すべて</option></select></label><label><input id="deckAdopted" type="checkbox">採用中のみ</label><button id="deckClearFilters">フィルター解除</button></div>
+<div id="deckCatalog" class="deckCatalog"></div>
 <div class="deckBuilderGrid"><section class="deckListPanel" aria-label="カード一覧"><div class="deckListHeading"><b class="deckEditCount deckCountStatus"></b></div><div id="deckCardList" class="deckCardList"></div></section><aside id="deckInfoPanel" class="deckInfoPanel"><div class="deckDetailHeading"><b>カード詳細</b><button class="deckBackToList" data-list>一覧へ戻る</button></div><div id="deckInfoBody"><div class="deckInfoTitle">カード情報</div><p>カード名を選択して詳細を確認できます。生成トークン・変身先は投入不可のまま一覧で参照できます。</p></div></aside></div>
 </div></div>
 <div id="app" class="gameScreenHidden">
@@ -7057,6 +7097,139 @@ function encode({name,counts}){
 return {FORMAT,VERSION,MAX_LENGTH,encode,decode,inspectCounts};
 });
 
+// View-only catalogue. Never sort the definition table, a deck or a saved list.
+const DeckCatalog = (() => {
+  const normalize = value => value.normalize('NFKC').toLowerCase().trim();
+  const terms = [
+    [/^(ドロー|引く|引きます|引ける|引いた|引きました|引いて)$/, /ドロー|引く|引きます|引ける|引いた|引きました|引いて/],
+    [/^(攻撃力|atk)$/, /攻撃力|atk/],
+    [/^(体力|hp)$/, /体力|hp/],
+    [/^召喚(?:された|した)?(?:時|とき)$/, /召喚(?:された|した)?(?:時|とき)/]
+  ];
+  const compareName = new Intl.Collator('ja', {numeric:true}).compare;
+
+  function mount(root, refresh, colorOf) {
+    const trial = !!colorOf;
+    const prefix = trial ? 'attribute' : 'deck';
+    const rows = Object.entries(CARD_DEFINITIONS)
+      .filter(([id,d]) => !trial || (d.deckType === 'normal' && colorOf(id)))
+      .map(([id,d]) => ({id,d,color:colorOf?.(id),name:normalize(id),effect:normalize(d.description || '')}));
+    const types = Object.keys(DeckCardKinds);
+    rows.sort((a,b) => types.indexOf(a.d.type) - types.indexOf(b.d.type));
+    const costs = [...new Set(rows.map(row => row.d.cost).filter(v => v != null))].sort((a,b)=>a-b);
+
+    root.innerHTML = `
+      <input id="${trial?'attributeFilter':'deckSearch'}" type="search" placeholder="カード名・効果で検索" aria-label="カード名・効果で検索" autocomplete="off">
+      <span class="catalogCount" role="status"></span>
+      <button type="button" class="catalogToggle" aria-expanded="false" aria-controls="${prefix}Options">絞込・並替</button>
+      <button type="button" id="${prefix}ClearFilters">条件解除</button>
+      <div class="catalogOptions" id="${prefix}Options" hidden>
+        <label>種類<select id="${prefix}Type"><option value="">すべて</option>${types.map(t=>'<option value="'+t+'">'+DeckCardKinds[t].label+'</option>').join('')}</select></label>
+        <label>コスト<select id="${prefix}Cost"><option value="">すべて</option>${costs.map(c=>'<option>'+c+'</option>').join('')}</select></label>
+        ${trial?'<label>属性<select id="attributeColorFilter"><option value="">すべて</option><option value="red">赤</option><option value="blue">青</option><option value="neutral">無属性</option></select></label>':''}
+        <label><input type="checkbox" id="${trial?'attributeInDeck':'deckAdopted'}">採用中のみ</label>
+        <label>並び順<select id="${prefix}Sort"><option value="">標準順</option><option value="cost">コスト順</option><option value="atk">ATK順</option><option value="hp">HP順</option><option value="name">カード名順</option></select></label>
+        <select id="${prefix}Direction" aria-label="昇順・降順"><option value="asc">昇順</option><option value="desc">降順</option></select>
+      </div>`;
+    const find = s => root.querySelector(s);
+    const field = key => find('#'+prefix+key);
+    const search = find('[type=search]'), options = field('Options'), toggle = find('.catalogToggle');
+    const adopted = find('[type=checkbox]'), color = find('#attributeColorFilter');
+    let composing = false, query = '';
+    function commit() {
+      const next = normalize(search.value);
+      if (query === next) return;
+      query = next;
+      refresh();
+    }
+    search.addEventListener('compositionstart', () => { composing = true; });
+    search.addEventListener('compositionend', () => { composing = false; commit(); });
+    search.addEventListener('input', e => { if (!composing && !e.isComposing) commit(); });
+    toggle.onclick = () => {
+      options.hidden = !options.hidden;
+      toggle.setAttribute('aria-expanded', String(!options.hidden));
+    };
+    options.addEventListener('change', refresh);
+    field('ClearFilters').onclick = () => {
+      search.value = query = '';
+      adopted.checked = false;
+      for (const select of options.querySelectorAll('select')) select.selectedIndex = 0;
+      refresh();
+    };
+    return counts => {
+      const type = field('Type').value, cost = field('Cost').value;
+      const key = field('Sort').value, desc = field('Direction').value === 'desc';
+      const alias = terms.find(([pattern]) => pattern.test(query))?.[1];
+      const matches = rows.filter(r =>
+        (!type || r.d.type === type) && (!color?.value || r.color === color.value) &&
+        (!cost || r.d.cost === Number(cost)) && (!adopted.checked || counts[r.id] > 0) &&
+        (r.name.includes(query) || r.effect.includes(query) || alias?.test(r.effect)));
+      if (!key) {
+        if (desc) matches.reverse();
+      } else {
+        matches.sort((a,b) => {
+          const sign = desc ? -1 : 1;
+          if (key === 'name') return sign * compareName(a.id,b.id);
+          const x = a.d[key], y = b.d[key];
+          if (x == null || y == null) return Number(x == null) - Number(y == null);
+          return sign * (x-y);
+        });
+      }
+      const n = [type,cost,color?.value,adopted.checked,key || desc].filter(Boolean).length;
+      toggle.textContent = '絞込・並替' + (n ? ' ('+n+')' : '');
+      toggle.classList.toggle('filtered', n > 0);
+      find('.catalogCount').textContent = '該当 '+matches.length+'種';
+      return matches;
+    };
+  }
+
+  // Preserve a visible row rather than only the pixel offset when a row disappears.
+  function anchor(list, scroller) {
+    const top = scroller === window ? 0 : scroller.getBoundingClientRect().top;
+    const items = [...list.children];
+    const index = items.findIndex(el => el.getBoundingClientRect().bottom > top);
+    if (index < 0 || items[index].getBoundingClientRect().top >= innerHeight) return () => {};
+    const id = el => el.dataset.cardId || el.dataset.card;
+    const first = items[index], y = first.getBoundingClientRect().top, name = id(first);
+    return () => {
+      const target = [...list.children].find(el => id(el) === name) || list.children[index];
+      if (target) scroller.scrollBy(0, target.getBoundingClientRect().top - y);
+    };
+  }
+  return {mount,anchor};
+})();
+
+// Keep explicit references for legacy ability IDs. Never infer links from prose.
+function relatedHTML(d) {
+  const links = [
+    {ability:'guard_barricade',label:'生成',target:'バリケード'},
+    {ability:'promote_assassin',label:'変身先',target:'暗殺者'}
+  ].filter(r=>d.abilities?.includes(r.ability));
+  if (d.evolution) links.push({label:'進化先',target:d.evolution.to});
+  if (d.generatedCreature) links.push({
+    label:CARD_DEFINITIONS[d.generatedCreature]?.deckType==='token'?'生成（トークン）':'生成',
+    target:d.generatedCreature
+  });
+  const buttons = links.filter(r=>CARD_DEFINITIONS[r.target]).map(r=>
+    '<button type="button" data-related="'+r.target+'">'+r.label+'：'+r.target+'</button>');
+  return buttons.length ? '<div class="deckRelated">'+buttons.join('')+'</div>' : '';
+}
+function renderDeckDetail(container,id,attributeCost) {
+  const d = CARD_DEFINITIONS[id];
+  if (!d) return;
+  const normal = d.deckType === 'normal';
+  const price = attributeCost ? (normal ? attributeCost(id) : '') : 'コスト '+(d.cost ?? '—');
+  container.innerHTML = '<div class="deckInfoTitle">《'+id+'》</div><div>'+DeckCardKinds[d.type].label+
+    (price ? ' / '+price : '')+'</div>'+
+    (d.type==='creature' ? '<div class="deckInfoStats">HP '+d.hp+' ／ ATK '+d.atk+'</div>'+
+      rangePair({type:id,side:'p',berserk:0}) : '')+
+    '<div class="deckInfoText">'+(d.description||'能力なし。')+'</div>'+
+    (normal ? '' : '<p class="deckInfoLocked">投入不可：'+(d.deckType==='token'?'生成トークン':'変身先カード')+'</p>')+
+    relatedHTML(d);
+  NormalGameUI.renderCreatureDetailImage(container,d.type==='creature'?id:null,'infoCreatureBackdrop deckCreatureBackdrop');
+  container.scrollTop=0;
+}
+
 const DeckCardKinds=Object.freeze({creature:{label:'クリーチャー',icon:'♟️'},spell:{label:'スペル',icon:'⚡️'},enchant:{label:'エンチャント',icon:'🔮'}});
 const DeckLibrary=CardTacticsDeckLibrary.create(DeckValidation,{getItem:k=>cpuLocalStorage.getItem(k),setItem:(k,v)=>cpuLocalStorage.setItem(k,v)});
 const DeckRepository={loadConfirmed:()=>DeckLibrary.active().counts,toCardIds:c=>DeckValidation.toCardIds(c)};
@@ -7178,17 +7351,20 @@ const DeckBuilder={selected:null,dirty:false,
  this.updateCounts();document.getElementById('deckStorageDiagnostic').value=DeckLibrary.diagnostics();globalThis.DeckSharing?.sync();},
  renderSlots(){const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  document.getElementById('deckSlot').innerHTML=this.data.slots.map(s=>'<option value="'+s.id+'" '+(s.id===this.id?'selected':'')+'>'+esc(s.name)+(s.id===this.data.active.slotId?'（使用中）':'')+'</option>').join('');},
- render(){const list=document.getElementById('deckCardList'),top=list.scrollTop,info=document.getElementById('deckInfoBody'),itop=info.scrollTop,total=DeckValidation.total(this.slot.draft),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ render(){const info=document.getElementById('deckInfoBody'),itop=info.scrollTop;
  this.renderSlots();this.status();
  const types={creature:0,spell:0,enchant:0},costs={};for(const[id,n]of Object.entries(this.slot.draft)){const d=CARD_DEFINITIONS[id];types[d.type]+=n;costs[d.cost]=(costs[d.cost]||0)+n;}
  document.getElementById('deckSummary').innerHTML=Object.entries(types).map(([t,n])=>DeckCardKinds[t].label+DeckCardKinds[t].icon+n+'枚').join(' ／ ')+'<div class="deckCurve" aria-label="コスト別採用枚数">'+Object.entries(costs).sort((a,b)=>Number(a[0])-Number(b[0])).map(([c,n])=>'<span> '+n+'<i style="height:'+Math.min(40,n*2)+'px"></i>'+c+'マナ</span>').join('')+'</div>';
- const typeOrder={creature:0,spell:1,enchant:2};
- const query=document.getElementById('deckSearch').value.trim().toLocaleLowerCase(),type=document.getElementById('deckType').value,cost=document.getElementById('deckCost').value,adopted=document.getElementById('deckAdopted').checked;
- list.innerHTML=Object.entries(CARD_DEFINITIONS).sort(([,a],[,b])=>(typeOrder[a.type]??3)-(typeOrder[b.type]??3)).filter(([id,d])=>id.toLocaleLowerCase().includes(query)&&(!type||d.type===type)&&(cost===''||String(d.cost??'')===cost)&&(!adopted||(this.slot.draft[id]||0)>0)).map(([id,d])=>{const n=this.slot.draft[id]||0,normal=d.deckType==='normal';return '<div class="deckRow" data-card="'+esc(id)+'"><button class="deckCardName" data-select="'+esc(id)+'">'+(DeckCardKinds[d.type]?.icon||'')+' '+esc(id)+' <small>('+(d.cost??'—')+')</small></button>'+(normal?'<div class="deckControls"><button data-delta="-1" '+(n<=0?'disabled':'')+' aria-label="'+esc(id)+'を減らす">−</button><span class="deckQty">'+n+'</span><button data-delta="1" '+(n>=DeckValidation.LIMIT||total>=DeckValidation.SIZE?'disabled':'')+' aria-label="'+esc(id)+'を増やす">＋</button></div>':'<span class="deckLocked">投入不可</span>')+'</div>';}).join('')||'<p>該当するカードはありません。</p>';list.scrollTop=top;if(this.selected)this.renderInfo();info.scrollTop=itop;
+ this.renderCards();
+ if(this.selected)this.renderInfo();info.scrollTop=itop;
  },
- // Explicit references for existing ability IDs; never infer relationships from card prose.
- relatedHTML(d){const links=[{ability:'guard_barricade',label:'生成',target:'バリケード'},{ability:'promote_assassin',label:'変身先',target:'暗殺者'}].filter(r=>d.abilities?.includes(r.ability)&&CARD_DEFINITIONS[r.target]);if(d.evolution)links.push({label:'進化先',target:d.evolution.to});if(d.generatedCreature)links.push({label:'生成（トークン）',target:d.generatedCreature});return links.length?'<div class="deckRelated">'+links.map(r=>'<button data-related="'+r.target+'">'+r.label+'：'+r.target+'</button>').join('')+'</div>':'';},
- renderInfo(){const id=this.selected,d=CARD_DEFINITIONS[id];if(!d)return;const normal=d.deckType==='normal';document.getElementById('deckInfoBody').innerHTML='<div class="deckInfoTitle">《'+id+'》</div><div>'+DeckCardKinds[d.type].label+' / コスト '+(d.cost??'—')+'</div>'+(d.type==='creature'?'<div class="deckInfoStats">HP '+d.hp+' ／ ATK '+d.atk+'</div>'+rangePair({type:id,side:'p',berserk:0}):'')+'<div class="deckInfoText">'+(d.description||'能力なし。')+'</div>'+(normal?'':'<p class="deckInfoLocked">投入不可：'+(d.deckType==='token'?'生成トークン':'変身先カード')+'</p>')+this.relatedHTML(d);NormalGameUI.renderCreatureDetailImage(document.getElementById('deckInfoBody'),d.type==='creature'?id:null,'infoCreatureBackdrop deckCreatureBackdrop');}
+ renderCards(reset=false){
+ const list=document.getElementById('deckCardList'),total=DeckValidation.total(this.slot.draft);
+ const restore=reset?()=>{list.scrollTop=0}:DeckCatalog.anchor(list,list);
+ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ list.innerHTML=this.catalog(this.slot.draft).map(({id,d})=>{const n=this.slot.draft[id]||0,normal=d.deckType==='normal';return '<div class="deckRow" data-card="'+esc(id)+'"><button class="deckCardName" data-select="'+esc(id)+'">'+(DeckCardKinds[d.type]?.icon||'')+' '+esc(id)+' <small>('+(d.cost??'—')+')</small></button>'+(normal?'<div class="deckControls"><button data-delta="-1" '+(n<=0?'disabled':'')+' aria-label="'+esc(id)+'を減らす">−</button><span class="deckQty">'+n+'</span><button data-delta="1" '+(n>=DeckValidation.LIMIT||total>=DeckValidation.SIZE?'disabled':'')+' aria-label="'+esc(id)+'を増やす">＋</button></div>':'<span class="deckLocked">投入不可</span>')+'</div>';}).join('')||'<p>該当するカードはありません。</p>';restore();
+ },
+ renderInfo(){renderDeckDetail(document.getElementById('deckInfoBody'),this.selected);}
 };
 function openDeckBuilder(){DeckBuilder.open();}function closeDeckBuilder(){DeckBuilder.close();}
 function refreshActiveDeck(){const a=DeckLibrary.active();for(const el of document.querySelectorAll('.activeDeckLabel'))el.textContent='使用デッキ：'+a.name+(a.error?'（保存読込に問題あり・代替内容を使用）':'');globalThis.CpuDeckSettings?.refresh();}
@@ -7217,7 +7393,8 @@ function refreshActiveDeck(){const a=DeckLibrary.active();for(const el of docume
  $('deckReload').onclick=()=>{
   if(!DeckBuilder.unsaved||confirm('未保存の編集を破棄して保存内容を読み直しますか？'))DeckBuilder.open();
  };
- for(const id of ['deckSearch','deckType','deckCost','deckAdopted'])$(id).addEventListener('input',()=>DeckBuilder.render());$('deckCost').innerHTML+=[...new Set(Object.values(CARD_DEFINITIONS).map(d=>d.cost).filter(c=>c!=null))].sort((a,b)=>a-b).map(c=>'<option value="'+c+'">'+c+'</option>').join('');$('deckClearFilters').onclick=()=>{$('deckSearch').value='';$('deckType').value='';$('deckCost').value='';$('deckAdopted').checked=false;DeckBuilder.render();};$('deckCardList').onclick=async e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.select)DeckBuilder.select(b.dataset.select);if(b.dataset.delta){const id=b.closest('[data-card]').dataset.card,delta=b.dataset.delta;await DeckBuilder.change(id,Number(delta));const next=[...$('deckCardList').querySelectorAll('[data-card]')].find(e=>e.dataset.card===id)?.querySelector('[data-delta="'+delta+'"]');if(next&&!next.disabled&&document.activeElement===document.body)next.focus({preventScroll:true});}};$('deckInfoPanel').onclick=e=>{const b=e.target.closest('[data-related]');if(b)DeckBuilder.select(b.dataset.related);if(e.target.closest('[data-list]'))document.getElementById('deckCardList').scrollIntoView({block:'nearest'});};window.addEventListener('storage',e=>{if(e.key!==null&&![DeckLibrary.key,DeckLibrary.backupKey,DeckLibrary.historyKey].includes(e.key))return;refreshActiveDeck();if($('deckBuilderScreen').style.display==='block'){DeckBuilder.error='別タブの保存変更を検知しました。編集は自動上書きせず保持しています。保存内容を再読込してください。';DeckBuilder.status();}});refreshActiveDeck();})();
+ DeckBuilder.catalog=DeckCatalog.mount($('deckCatalog'),()=>DeckBuilder.renderCards(true));
+ $('deckCardList').onclick=async e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.select)DeckBuilder.select(b.dataset.select);if(b.dataset.delta){const id=b.closest('[data-card]').dataset.card,delta=b.dataset.delta;await DeckBuilder.change(id,Number(delta));const next=[...$('deckCardList').querySelectorAll('[data-card]')].find(e=>e.dataset.card===id)?.querySelector('[data-delta="'+delta+'"]');if(next&&!next.disabled&&document.activeElement===document.body)next.focus({preventScroll:true});}};$('deckInfoPanel').onclick=e=>{const b=e.target.closest('[data-related]');if(b)DeckBuilder.select(b.dataset.related);if(e.target.closest('[data-list]'))document.getElementById('deckCardList').scrollIntoView({block:'nearest'});};window.addEventListener('storage',e=>{if(e.key!==null&&![DeckLibrary.key,DeckLibrary.backupKey,DeckLibrary.historyKey].includes(e.key))return;refreshActiveDeck();if($('deckBuilderScreen').style.display==='block'){DeckBuilder.error='別タブの保存変更を検知しました。編集は自動上書きせず保持しています。保存内容を再読込してください。';DeckBuilder.status();}});refreshActiveDeck();})();
 
 // Local code interchange only. No storage flags, connection data or external service.
 const DeckCode=CardTacticsDeckCode.create(CARD_DEFINITIONS,DeckValidation,DeckLibrary.validName);
@@ -9714,14 +9891,20 @@ const StoryController = globalThis.StoryController = (()=>{
     <div class="attributeEditorControls">
       <label>編集するデッキ <select id="attributeEditDeck"></select></label>
       <button type="button" id="attributeResetDeck">元の構成に戻す</button>
-      <label>カード名 <input id="attributeFilter" type="search"></label>
-      <label>属性 <select id="attributeColorFilter"><option value="">すべて</option><option value="red">赤</option><option value="blue">青</option><option value="neutral">無属性</option></select></label>
-      <label><input type="checkbox" id="attributeInDeck">採用中のみ</label>
     </div>
     <p id="attributeDeckStatus" role="status"></p>
+    <div id="attributeCatalog" class="deckCatalog"></div>
     <div id="attributeCards"></div>
   </details>
 </main>
+<dialog id="attributeDetail" aria-labelledby="attributeDetailHeading">
+  <header class="deckDetailHeading">
+    <strong id="attributeDetailHeading">カード詳細</strong>
+    <button type="button" id="attributeDetailBack" hidden>前のカード</button>
+    <button type="button" id="attributeDetailClose" autofocus>一覧へ戻る</button>
+  </header>
+  <div id="attributeDetailBody"></div>
+</dialog>
 <dialog id="attributeDialog" aria-labelledby="attributeDialogTitle">
   <h2 id="attributeDialogTitle"></h2>
   <p id="attributeDialogHelp"></p>
@@ -9838,39 +10021,80 @@ globalThis.AttributeManaScreen = (() => {
     enter.textContent = enter.disabled ? '双方のデッキを40枚にしてください' : startLabel;
     const counts = countsFor(editSelect.value), total = DeckValidation.total(counts);
     status.textContent = [decks[editSelect.value].name + ' ' + total + ' / 40枚', saveError].filter(Boolean).join('　');
-    const filter = el('attributeFilter').value.trim(), color = el('attributeColorFilter').value;
-    const rows = [];
-    for (const type of ['creature', 'spell', 'enchant']) {
-      for (const [id, def] of Object.entries(definitions)) {
-        const attr = M.colorOf(id), count = counts[id] ?? 0;
-        if (def.type !== type || def.deckType !== 'normal' || !attr || !id.includes(filter)
-          || (color && color !== attr) || (el('attributeInDeck').checked && !count)) continue;
-        const row = document.createElement('div'), legend = document.createElement('div');
-        row.className = 'attributeDeckRow';
-        row.dataset.cardId = id;
-        legend.textContent = id;
-        const cost = document.createElement('small');
-        cost.append(label(text(id), attr));
-        legend.append(cost);
-        const minus = button('−', () => change(id, -1, 'minus'), count === 0);
-        const plus = button('＋', () => change(id, 1, 'plus'), count === 4 || total >= 40);
-        minus.dataset.count = 'minus';
-        plus.dataset.count = 'plus';
-        minus.setAttribute('aria-label', id + 'を1枚減らす');
-        plus.setAttribute('aria-label', id + 'を1枚増やす');
-        row.append(legend, minus, document.createTextNode(String(count)), plus);
-        rows.push(row);
-      }
+    renderRows();
+  }
+  let catalog;
+  function renderRows() {
+    const counts = countsFor(editSelect.value), total = DeckValidation.total(counts);
+    const rows = catalog(counts).map(({id,color:attr}) => {
+      const count = counts[id] ?? 0;
+      const row = document.createElement('div'), legend = button(id, event => openDetail(id,event.currentTarget));
+      row.className = 'attributeDeckRow';
+      row.dataset.cardId = id;
+      legend.className = 'attributeCardDetail';
+      legend.setAttribute('aria-label', id + 'の詳細');
+      legend.setAttribute('aria-haspopup', 'dialog');
+      const cost = document.createElement('small');
+      cost.append(label(text(id), attr));
+      legend.append(cost);
+      const minus = button('−', () => change(id, -1, 'minus'), count === 0);
+      const plus = button('＋', () => change(id, 1, 'plus'), count === 4 || total >= 40);
+      minus.dataset.count = 'minus';
+      plus.dataset.count = 'plus';
+      minus.setAttribute('aria-label', id + 'を1枚減らす');
+      plus.setAttribute('aria-label', id + 'を1枚増やす');
+      row.append(legend, minus, document.createTextNode(String(count)), plus);
+      return row;
+    });
+    if (!rows.length) {
+      const empty = document.createElement('p');
+      empty.textContent = '該当するカードはありません。';
+      rows.push(empty);
     }
     cardList.replaceChildren(...rows);
   }
+
+  // Deck details never share the in-match inspection / payment dialog.
+  const detail = el('attributeDetail'), detailBody = el('attributeDetailBody');
+  const detailPath = [];
+  let returnTo;
+  function openDetail(id,button) {
+    returnTo = button;
+    detailPath.length = 0;
+    showDetail(id);
+    detail.showModal();
+  }
+  function showDetail(id) {
+    detailPath.push(id);
+    renderDeckDetail(detailBody,id,text);
+    el('attributeDetailBack').hidden = detailPath.length < 2;
+  }
+  detail.addEventListener('close', () => {
+    if (!setup.hidden && !detail.open && returnTo?.isConnected) {
+      returnTo.focus({preventScroll:true});
+      returnTo.scrollIntoView({block:'nearest'});
+    }
+  });
+  detailBody.onclick = event => {
+    const link = event.target.closest('[data-related]');
+    if (link) showDetail(link.dataset.related);
+  };
+  el('attributeDetailBack').onclick = () => {
+    if (detailPath.length < 2) return;
+    detailPath.pop();
+    showDetail(detailPath.pop());
+  };
+  el('attributeDetailClose').onclick = () => detail.close();
+
   function change(id, delta, direction) {
+    const restore = DeckCatalog.anchor(cardList,window);
     const counts = edited[editSelect.value] ??= {...decks[editSelect.value].counts};
     counts[id] = (counts[id] ?? 0) + delta;
     save();
     updateSetup();
+    restore();
     const row = [...cardList.children].find(item => item.dataset.cardId === id);
-    (row?.querySelector('[data-count="' + direction + '"]:not(:disabled)') ?? row?.querySelector('button:not(:disabled)'))?.focus();
+    (row?.querySelector('[data-count="' + direction + '"]:not(:disabled)') ?? row?.querySelector('[data-count]:not(:disabled)'))?.focus({preventScroll:true});
   }
   function renderCard(element, id) {
     if (!S.attributeMana) return;
@@ -10040,6 +10264,7 @@ globalThis.AttributeManaScreen = (() => {
   function closeInspection() { if (dialog.open) dialog.close(); }
   function start() {
     if (setup.hidden || enter.disabled || ![playerSelect, cpuSelect].every(item => DeckValidation.valid(countsFor(item.value)))) return;
+    if (detail.open) detail.close();
     setup.hidden = true;
     const note = el('cpuDeckMatchNotice');
     note.textContent = '属性マナ試作 ｜ 自分 ' + decks[playerSelect.value].name + '・CPU ' + decks[cpuSelect.value].name;
@@ -10055,8 +10280,8 @@ globalThis.AttributeManaScreen = (() => {
       for (const [id, entry] of Object.entries(decks)) menu.add(new Option(entry.name, id));
     load();
     for (const menu of [playerSelect, cpuSelect]) menu.addEventListener('change', () => { save(); updateSetup(); });
-    for (const id of ['attributeEditDeck', 'attributeFilter', 'attributeColorFilter', 'attributeInDeck'])
-      el(id).addEventListener('input', updateSetup);
+    catalog = DeckCatalog.mount(el('attributeCatalog'),renderRows,M.colorOf);
+    editSelect.addEventListener('change', updateSetup);
     el('attributeResetDeck').addEventListener('click', () => {
       delete edited[editSelect.value];
       save();
