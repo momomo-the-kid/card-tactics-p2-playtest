@@ -821,6 +821,20 @@ body.battleOutcomeActive #overlay,body.battleOutcomeActive #tutorialCoach{visibi
 .advanceDrawButtons{display:flex;gap:8px;margin-top:5px;pointer-events:auto}
 .advanceDrawButtons button{min-height:44px;min-width:88px;padding:7px 12px;font:700 14px/1.2 system-ui;touch-action:manipulation}
 
+/* Live reward history only. The count shares the heading so the action row stays put. */
+#infoContent .rewardStatus{
+ color:#82efbc;font-size:clamp(10px,2.7vw,13px);line-height:1.35;font-weight:700;
+ margin:3px 0;overflow-wrap:anywhere;text-shadow:0 1px 2px #10141b
+}
+#infoContent .rewardStatus.limited{color:#ffe088}
+#infoContent .rewardStatus.spent{color:#c1c8d1}
+.rewardStatus span{display:inline-block}
+.advanceDeckCount{
+ display:inline-block;vertical-align:middle;margin-left:6px;padding:2px 6px;border-radius:5px;
+ color:white;background:#10294299;font:700 clamp(12px,2.8vmin,14px)/1.2 system-ui;
+ font-variant-numeric:tabular-nums;white-space:nowrap
+}
+
 /* P3 comparison presentation: editable templates own structure; CSS owns viewport layout. */
 .boardPlane{display:block;position:absolute;inset:0;perspective:none;transform-style:flat}.boardGrid,.royalFoot{display:none}
 .planePoint{position:absolute;width:0;height:0;pointer-events:none}

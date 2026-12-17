@@ -64,7 +64,7 @@
   const range=p=>{const e=document.createElement('div');e.innerHTML=N.rangePair(p,(piece,kind)=>C.combatPattern(piece,D,kind,v));info.append(e);};
   if(v.choice){/* The common sticky detail prompt owns mandatory-choice instructions. */}
   else if(selected?.kind==='card'){const d=D[selected.cardId];title(selected.cardId);line((d.type==='creature'?'クリーチャー':d.type==='spell'?'スペル':'エンチャント')+' / コスト '+d.cost);if(d.type==='creature'){line('ATK '+d.atk+' / HP '+d.hp);range({type:selected.cardId,side:v.viewer,berserk:0});}description(selected.cardId);}
-  else if(selected?.kind==='piece'&&v.board[selected.cell]){const p=v.board[selected.cell],d=D[p.type],power=C.powerForPiece(v,p,D),limit=C.attackLimit(p,D,v);info.innerHTML=N.creatureInfoHTML({piece:p,viewer:v.viewer,definition:d,power:{...power,total:v.power[selected.cell]},display:describePiece(p,selected.cell),range:N.rangePair(p,(piece,kind)=>describePiece(piece).patterns[kind]),description:d.description,berserkDescription:D.バーサーク.description,cellEffects:v.enchantments.filter(e=>e.target?.k===selected.cell).map(e=>({...e,description:D[e.cardId]?.description}))});
+  else if(selected?.kind==='piece'&&v.board[selected.cell]){const p=v.board[selected.cell],d=D[p.type],power=C.powerForPiece(v,p,D),limit=C.attackLimit(p,D,v);info.innerHTML=N.creatureInfoHTML({piece:p,advanceRewards:v.gameOver?null:v.advanceRewards,viewer:v.viewer,definition:d,power:{...power,total:v.power[selected.cell]},display:describePiece(p,selected.cell),range:N.rangePair(p,(piece,kind)=>describePiece(piece).patterns[kind]),description:d.description,berserkDescription:D.バーサーク.description,cellEffects:v.enchantments.filter(e=>e.target?.k===selected.cell).map(e=>({...e,description:D[e.cardId]?.description}))});
    for(const e of v.enchantments.filter(e=>e.target?.kind==='creature'&&e.target.instanceId===p.sourceInstanceId)){line(e.cardId+' 残り'+e.remainingTurns+'ターン');if(e.cardId!=='バーサーク')description(e.cardId);}
    if(p.side===v.viewer&&C.effectiveAbilities(p,D,v).includes('sorcerer_bolt')){line('魔法：攻撃権＋マナ2で、盤上の任意のクリーチャー／王に2ダメージ');if(v.activeSide!==v.viewer)line('相手の手番です。');else if(describePiece(p).attack.state==='spent')line('攻撃済みのため魔法は使用できません。');else if(describePiece(p).attack.state==='blocked')line(describePiece(p).attack.label+'。魔法の可否は能力ボタンに反映されます。');else if(v.players[v.viewer].mana<2)line(`必要マナ 2 / 現在 ${v.players[v.viewer].mana}：マナ不足のため使用不可`);}
    const abilities=v.options.filter(o=>o.action.type==='activate_ability'&&o.action.sourceInstanceId===p.sourceInstanceId);const healing=abilities.some(o=>o.action.abilityId==='heal');
@@ -89,7 +89,7 @@
    }
    if(abilities.some(o=>o.action.abilityId==='sorcerer_bolt')){const b=button(mode==='ability'?'魔法の選択を解除':'魔法を使用',()=>{mode=mode==='ability'?'combat':'ability';target=null;render(state);},!usable());b.id='useAbility';b.className='useCardButton';actions.append(b);}
   }
-  else if(selected?.kind==='king'){const own=selected.side===v.viewer,p=v.players[selected.side];title(own?'あなたの王':'相手の王');if(C.spellsBlocked(v,selected.side))line('🔒 封魔：スペル使用不可（次のターン終了まで）');line('HP '+p.kingHp);line('マナ '+p.mana+' / '+p.maxMana);for(const e of v.enchantments.filter(e=>e.target?.side===selected.side)){line(e.cardId+' 残り'+e.remainingTurns+'ターン');description(e.cardId);}line('通常の王への攻撃対象は盤外の中央3列。');const wind=v.enchantments.some(e=>e.cardId==='風精霊の加護'&&e.target?.side===selected.side);
+  else if(selected?.kind==='king'){const own=selected.side===v.viewer,p=v.players[selected.side];title(own?'あなたの王':'相手の王');if(C.spellsBlocked(v,selected.side))line('🔒 封魔：スペル使用不可（次のターン終了まで）');line('HP '+p.kingHp);line('マナ '+p.mana+' / '+p.maxMana);info.insertAdjacentHTML('beforeend',N.moraleHTML(v.gameOver?null:v.advanceRewards,selected.side));for(const e of v.enchantments.filter(e=>e.target?.side===selected.side)){line(e.cardId+' 残り'+e.remainingTurns+'ターン');description(e.cardId);}line('通常の王への攻撃対象は盤外の中央3列。');const wind=v.enchantments.some(e=>e.cardId==='風精霊の加護'&&e.target?.side===selected.side);
    if(own&&wind){
     if(v.kingAction[v.viewer]?.royal_wind)line('風精霊の加護はこのターン使用済みです。');
     else if(v.options.some(o=>o.action.abilityId==='royal_wind')){
@@ -156,7 +156,7 @@
    if(option&&state.status==='connected'&&!state.inFlight&&!state.view.gameOver){
     const result=B3Poc.choose(option.choiceId);if(result&&!result.ok)render(state);
    }
-  },!current.inFlight);
+  },{enabled:!current.inFlight,deckCount:v.players[v.viewer].deckCount});
   if(priorState?.status!=='connected'||current.status!=='connected')presentedRevision=Math.max(presentedRevision,v.revision);
   if(v.revision!==lastRevision||current.status!==lastStatus||current.inFlight)clear();lastRevision=v.revision;lastStatus=current.status;
   const enemy=opposite(v.viewer),own=v.players[v.viewer],other=v.players[enemy],enabled=usable();
