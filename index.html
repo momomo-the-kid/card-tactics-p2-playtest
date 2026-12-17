@@ -1359,6 +1359,39 @@ body.attribute-mana-page #hand .attributeCost{font-size:11px;line-height:1.25;wh
 #attributeDetailBody .rangeGrid{margin-top:4px}
 #attributeDetailBody .deckInfoText{margin-top:8px}
 #attributeDetailBody .rangeNote{font-size:11px}
+#overlay.localResult .result{
+ box-sizing:border-box;width:min(92vw,372px);max-height:94dvh;overflow:auto;
+ padding:18px;border:1px solid #778aa4;border-radius:18px;
+ background:linear-gradient(#2c3645,#1b222e);box-shadow:0 14px 48px #0008
+}
+.localResult #resultTitle{margin:0;font-size:26px;line-height:1.2}
+.localResult #resultText{margin:8px 0 16px;line-height:1.4;font-size:14px;color:#dce6f4}
+.localResult .resultActions{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.localResult .resultActions button{
+ margin:0;min-height:44px;font-size:15px;padding:8px 4px;line-height:1.25;
+ color:#f3f7ff;background:#354357;border:1px solid #566b87;border-radius:10px
+}
+.localResult .resultActions #playAgain{
+ grid-column:1/-1;min-height:50px;font-size:18px;background:#2569bc;border-color:#75baff;color:white
+}
+.localResult .resultActions #resultToTitle{background:#222c39}
+.localResult .resultActions button:active{filter:brightness(1.24)}
+body:has(#settingsOverlay.show) #overlay.localResult{display:none}
+#settingsBattle[hidden]{display:none}
+#settingsBattle:not([hidden]){font-size:14px;padding:9px 10px}
+.settingsHead:has(#settingsBattle:not([hidden])){position:sticky;top:0;z-index:2;gap:6px}
+.resultReview .gameTopBar button[onclick="returnToTitle()"]{font-size:12px;padding-inline:7px}
+.resultReview :is(#settingsButton,#surrenderGame,#endTurn,#undoOne,.attributePool,.statusButton){opacity:.42;pointer-events:none}
+.resultReview .handTitle{font-size:0!important}
+.resultReview .handTitle::after{content:"手札（タップして確認）";font-size:13px}
+@media (orientation:landscape) and (max-height:540px){
+ #overlay.localResult .result{width:min(90vw,520px);padding:12px 16px}
+ .localResult .resultActions{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .localResult #resultTitle{font-size:22px}
+ .localResult #resultText{margin:5px 0 10px}
+ .localResult .resultActions button{font-size:14px}
+}
+body:has(.localResult) #turnIndicator{background:#394457;animation:none}
 </style><style>dialog.surrenderConfirm{max-width:min(90vw,420px);border:2px solid #bfa76a;border-radius:14px;padding:24px;background:#182432;color:#fff;box-shadow:0 12px 50px #0009}dialog.surrenderConfirm::backdrop{background:#0009}.surrenderActions{display:flex;flex-wrap:wrap;gap:12px;margin-top:20px}#surrenderClose{position:absolute;right:8px;top:6px;background:transparent}#surrenderContinue:focus-visible,#surrenderConfirm:focus-visible{outline:3px solid #ffe095;outline-offset:3px}#surrenderGame[hidden]{display:none!important}</style><style>.resultActions{display:flex;flex-wrap:wrap;justify-content:center;gap:12px}.resultActions button[hidden]{display:none!important}</style>
 <script>// Keep the trial's UI, sound and deck storage separate, including on replay.
 const isAttributeManaPage = new URLSearchParams(location.search).get('mode') === 'attribute-mana';
@@ -1380,7 +1413,7 @@ globalThis.cpuSessionStorage = cpuPageStorage('sessionStorage');
 </head><body>
 <div id="titleScreen">
   <h1 class="titleLogo">CARD×TACTICS</h1>
-  <div class="titleVersion" data-build="p3-enemy-range-v88">ver p3-enemy-range-v88</div>
+  <div class="titleVersion" data-build="p3-result-navigation-v89">ver p3-result-navigation-v89</div>
   <p id="benchmarkTrialLabel">クリーチャー基準・試験版</p><div class="titleMenu">
     <button type="button" onclick="startTutorial()">チュートリアル</button>
     <p class="activeDeckLabel" role="status"></p><p id="cpuDeckTitle" role="status"></p><button id="cpuTitleSettings" type="button">CPU設定</button><button id="storyEntry" type="button">ストーリー</button><a id="attributeEntry" href="./?mode=attribute-mana">属性マナ試作</a><button type="button" onclick="startGameScreen()">ゲームプレイ</button><a id="onlineEntry" href="./online/" style="padding:12px;background:#4d86c7;color:white;border-radius:10px">オンライン対戦</a>
@@ -7469,7 +7502,12 @@ function renderDeckDetail(container,id,attributeCost) {
 
 const DeckCardKinds=Object.freeze({creature:{label:'クリーチャー',icon:'♟️'},spell:{label:'スペル',icon:'⚡️'},enchant:{label:'エンチャント',icon:'🔮'}});
 const DeckLibrary=CardTacticsDeckLibrary.create(DeckValidation,{getItem:k=>cpuLocalStorage.getItem(k),setItem:(k,v)=>cpuLocalStorage.setItem(k,v)});
-const DeckRepository={loadConfirmed:()=>DeckLibrary.active().counts,toCardIds:c=>DeckValidation.toCardIds(c)};
+const DeckRepository={loadConfirmed(){
+ const {state}=DeckLibrary.read();
+ const slot=state.slots.find(s=>s.id===state.active.slotId);
+ this.matchSlot=CpuDeckSettings.idOf(slot);
+ return state.active.counts;
+},toCardIds:c=>DeckValidation.toCardIds(c)};
 const DeckBuilder={selected:null,dirty:false,
  get slot(){return this.data.slots.find(x=>x.id===this.id)},
  get unsaved(){return this.dirty||!!this.nameEdit||!!this.composing;},
@@ -7479,7 +7517,7 @@ const DeckBuilder={selected:null,dirty:false,
   const input=document.getElementById('deckName');
   if(input.value!==this.slot.name)input.value=this.slot.name;
  },
- async open(){
+ async open(fromResult=this.fromResult??false){
   if(this.busy||this.composing)return;
   const edit=this.nameEdit;
   this.busy=true;
@@ -7487,7 +7525,14 @@ const DeckBuilder={selected:null,dirty:false,
   this.busy=false;
   if(this.nameEdit!==edit||this.composing){this.scheduleName();return;}
   this.session=session;this.data=structuredClone(session.state);
-  this.setSlot(this.data.active.slotId);
+  this.fromResult=fromResult;
+  const used=fromResult&&this.data.slots.find(s=>CpuDeckSettings.idOf(s)===DeckRepository.matchSlot);
+  this.setSlot(used?.id??this.data.active.slotId);
+  if(fromResult){
+   document.querySelector('.deckBuilderTop button').textContent='← 対戦結果へ';
+   document.querySelector('.deckBuilderShell > p').textContent='下書きは自動保存。40枚を確定すると、そのまま対戦を始めます。';
+   document.getElementById('deckUse').textContent='このデッキで対戦';
+  }
   this.error=session.error;this.dirty=!!this.error&&!session.blocked;
   document.getElementById('titleScreen').style.display='none';
   document.getElementById('app').classList.add('gameScreenHidden');
@@ -7499,6 +7544,7 @@ const DeckBuilder={selected:null,dirty:false,
   if(this.busy||this.composing||this.unsaved&&!confirm('変更は未保存です。閉じると未保存の内容は失われます。閉じますか？'))return;
   clearTimeout(this.nameTimer);this.nameEdit=null;
   document.getElementById('deckBuilderScreen').style.display='none';
+  if(this.fromResult){ResultNavigation.returnFromEditor();return;}
   document.getElementById('titleScreen').style.display='flex';refreshActiveDeck();
  },
  async persist(next){
@@ -7561,14 +7607,16 @@ const DeckBuilder={selected:null,dirty:false,
  async change(id,delta){if(!await this.flushName()||this.busy)return;if(![1,-1].includes(delta)||CARD_DEFINITIONS[id]?.deckType!=='normal')return;const c=this.slot.draft,qty=c[id]||0;if(delta>0&&(qty>=DeckValidation.LIMIT||DeckValidation.total(c)>=DeckValidation.SIZE)||delta<0&&qty<=0)return;c[id]=qty+delta;await this.save();this.render();},
  async add(duplicate){if(!await this.flushName()||this.busy)return;if(this.dirty){this.error='未保存の変更があります。保存を再試行してから操作してください。';this.status();return;}if(this.data.slots.length>=5){this.error='5枠すべて使用中です。不要なデッキを削除してから作成してください。';this.status();return;}const id=Array.from({length:5},(_,i)=>'deck-'+(i+1)).find(id=>!this.data.slots.some(s=>s.id===id));this.data.slots.push({id,cpuDeckUid:CpuDeckSettings.newUid(),name:duplicate?(this.slot.name.slice(0,36)+' コピー'):'新しいデッキ',draft:duplicate?structuredClone(this.slot.draft):DeckValidation.normalize({})});this.setSlot(id);await this.save();this.render();},
  async remove(){if(!await this.flushName()||this.busy)return;if(this.id===this.data.active.slotId){this.error='使用中デッキは削除できません。別の完成デッキを「使う」にしてから削除してください。';this.status();return;}if(this.dirty){this.error='未保存の変更があります。保存を再試行してください。';this.status();return;}if(!confirm('「'+this.slot.name+'」を削除しますか？ この操作は元に戻せません。'))return;this.data.slots=this.data.slots.filter(x=>x.id!==this.id);this.setSlot(this.data.active.slotId);await this.save();this.render();},
- async use(){if(!await this.flushName()||this.busy)return;if(!DeckValidation.valid(this.slot.draft)){this.error='実戦への反映には有効な40枚が必要です。';this.status();return;}const next=structuredClone(this.data);
+ async use(){if(!await this.flushName()||this.busy||this.composing||this.nameEdit||this.session.blocked)return;if(!DeckValidation.valid(this.slot.draft)){this.error='実戦への反映には有効な40枚が必要です。';this.status();return;}const next=structuredClone(this.data);
   const previous=next.slots.find(slot=>slot.id===next.active.slotId);
   if(previous.id!==this.id&&!Object.hasOwn(previous,'cpuConfirmed')&&this.session.raw){
    previous.cpuConfirmed=JSON.parse(this.session.raw).active.counts;
   }
   const selected=next.slots.find(slot=>slot.id===this.id);
   selected.cpuConfirmed=JSON.parse(JSON.stringify(selected.draft));
-  next.active={slotId:this.id,name:selected.name,counts:JSON.parse(JSON.stringify(selected.draft))};const result=await this.persist(next);this.error=result.ok?'':result.error;if(result.ok){this.data=next;this.dirty=false;}this.render();refreshActiveDeck();},
+  next.active={slotId:this.id,name:selected.name,counts:JSON.parse(JSON.stringify(selected.draft))};const result=await this.persist(next);this.error=result.ok?'':result.error;if(result.ok){this.data=next;this.dirty=false;}this.render();refreshActiveDeck();
+  if(this.fromResult&&result.ok&&!this.unsaved)P2ResultUI.exit('replay');
+ },
  async confirmCpu(){
   if(!await this.flushName()||this.busy||this.dirty||this.session.blocked)return;
   const validation=DeckCode.inspectCounts(this.slot.draft);
@@ -7584,7 +7632,9 @@ const DeckBuilder={selected:null,dirty:false,
  updateCounts(){const total=DeckValidation.total(this.slot.draft);document.getElementById('deckCountBadge').textContent=total+' / 40';for(const el of document.querySelectorAll('.deckEditCount'))el.textContent='編集中：'+total+' / 40';for(const el of document.querySelectorAll('.deckCountStatus')){el.classList.toggle('complete',total===DeckValidation.SIZE);el.classList.toggle('incomplete',total!==DeckValidation.SIZE);}},
  select(id){this.selected=id;this.renderInfo();if(matchMedia('(max-width:620px)').matches)document.getElementById('deckInfoPanel').scrollIntoView({block:'nearest'});},
  status(){if(this.busy)return;const actual=this.session.state.active,active=this.data.active.slotId===this.id,pending=!active||!DeckLibrary.same(this.slot.draft,actual.counts);document.getElementById('deckActive').textContent='実戦で使用：'+actual.name+(active&&pending?'（編集内容は未反映）':'');const notice=document.getElementById('deckBuilderNotice');notice.textContent=this.error||((this.unsaved?'未保存':'編集内容は保存済み')+' ／ '+(pending?'実戦へ未反映':'実戦に反映済み')+(DeckValidation.valid(this.slot.draft)?'':' ／ 下書き・有効な40枚ではありません'));notice.classList.toggle('unsaved',!!this.error||this.unsaved);document.getElementById('deckRetry').hidden=!this.unsaved||this.session.blocked;document.getElementById('deckReload').hidden=!this.error;document.getElementById('deckUse').disabled=!DeckValidation.valid(this.slot.draft)||this.session.blocked;document.getElementById('deckConfirmCpu').disabled=this.dirty||this.session.blocked||!DeckValidation.valid(this.slot.draft);
- document.getElementById('deckCpuConfirmed').textContent=CpuDeckSettings.describe(this.slot,this.session.raw?JSON.parse(this.session.raw).active:actual);
+ document.getElementById('deckCpuConfirmed').textContent=this.fromResult&&CpuDeckSettings.uses(this.slot)
+  ? 'CPUもこの枠を使用中です。確定した40枚は双方に反映されます。'
+  : CpuDeckSettings.describe(this.slot,this.session.raw?JSON.parse(this.session.raw).active:actual);
  this.updateCounts();document.getElementById('deckStorageDiagnostic').value=DeckLibrary.diagnostics();globalThis.DeckSharing?.sync();},
  renderSlots(){const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  document.getElementById('deckSlot').innerHTML=this.data.slots.map(s=>'<option value="'+s.id+'" '+(s.id===this.id?'selected':'')+'>'+esc(s.name)+(s.id===this.data.active.slotId?'（使用中）':'')+'</option>').join('');},
@@ -7795,7 +7845,7 @@ const CpuDeckSettings = globalThis.CpuDeckSettings = (() => {
     if ([null, key, DeckLibrary.key].includes(event.key)) refresh();
   });
   refresh();
-  return {newUid, describe, forMatch, refresh};
+  return {newUid, describe, forMatch, refresh, idOf, uses:slot=>selectedId()===idOf(slot)};
 })();
 
 // 既存コードとの互換アダプター。段階的に CARD_DEFINITIONS へ移行する。
@@ -8002,7 +8052,7 @@ function cpuNoticeScope(){return JSON.stringify([S.side,S.turn,S.card,S.hand[S.c
 function msg(x,kind='error'){NormalGameUI.setNotice(x,cpuNoticeScope(),kind);}
 NormalGameUI.bindReader({definitions:CARD_DEFINITIONS,grave:side=>S.graveyards[side],
  label:side=>side==='p'?'あなた':'CPU',price:()=>S.attributeMana?AttributeManaScreen.text:null,
- blocked:()=>S.gameOver||S.pendingChoice||S.pendingSummon||S.tokenPlacement});
+ blocked:()=>S.gameOver?!globalThis.ResultNavigation?.reviewing:!!(S.pendingChoice||S.pendingSummon||S.tokenPlacement)});
 function syncCpuSelectionStatus(){
  NormalGameUI.refreshReader();
  const browsingOther=['graveyard','globalEnchantments','globalEnchantmentCard'].includes(S.inspect?.kind),card=!browsingOther&&S.card!==null?S.hand[S.card]:null,d=CARD_DEFINITIONS[card];
@@ -8148,7 +8198,7 @@ function inspectedCreatureType(){
  return null;
 }
 document.getElementById('infoContent').addEventListener('click',e=>{const b=e.target.closest('[data-effect-detail]');if(b)showGlobalEnchantmentCard(b.dataset.effectDetail);if(e.target.closest('[data-effects-back]'))showGlobalEnchantments();});
-function renderInfo(){
+function renderInfo(){if(globalThis.ResultNavigation?.reviewing)return;
  const el=$("infoContent");if(!el)return;
  el.innerHTML=infoHTML();syncCpuSelectionStatus();syncEnemyInspection();
  const type=inspectedCreatureType();
@@ -10051,7 +10101,7 @@ return {actions,create};
  const replay=document.getElementById('playAgain'),title=document.getElementById('resultToTitle');
  const context=()=>({mode:S.mode,tutorial:TutorialController.active,ended:S.gameOver});
  const controller=P2ResultNavigation.create({context,storage:cpuSessionStorage,stop:()=>{a4StopPresentation();clearOneStepUndo();},onExit:detail=>document.dispatchEvent(new CustomEvent('p2b1:exit',{detail})),navigate:()=>location.reload()});
- function refresh(){globalThis.StoryController?.refreshResult();const allowed=globalThis.StoryController?.inBattle?[]:P2ResultNavigation.actions(context());replay.hidden=!allowed.includes('replay');replay.disabled=replay.hidden||controller.leaving;title.hidden=!allowed.includes('title');title.disabled=title.hidden||controller.leaving;if(S.gameOver&&S.draw&&!TutorialController.active){document.getElementById('resultTitle').textContent='引き分け';document.getElementById('resultText').textContent='この対戦は引き分けです。';}}
+ function refresh(){globalThis.StoryController?.refreshResult();const allowed=globalThis.StoryController?.inBattle?[]:P2ResultNavigation.actions(context());globalThis.ResultNavigation?.refresh(S.gameOver&&allowed.includes('replay'));replay.hidden=!allowed.includes('replay');replay.disabled=replay.hidden||controller.leaving;title.hidden=!allowed.includes('title');title.disabled=title.hidden||controller.leaving;if(S.gameOver&&S.draw&&!TutorialController.active){document.getElementById('resultTitle').textContent='引き分け';document.getElementById('resultText').textContent='この対戦は引き分けです。';}}
  function exit(action,options){const result=controller.exit(action,options);refresh();return result;}
  replay.onclick=()=>exit('replay');title.onclick=()=>exit('title');
  const originalTitle=returnToTitle;returnToTitle=function(){if(TutorialController.active)return originalTitle();return exit('title');};
@@ -10150,6 +10200,8 @@ const StoryController = globalThis.StoryController = (()=>{
     <label>自分のデッキ <select id="attributePlayerDeck"></select></label>
     <label>CPU（ガチ）のデッキ <select id="attributeCpuDeck"></select></label>
   </div>
+  <p id="attributeSaveWarning" role="alert" hidden></p>
+  <p id="attributeShared" hidden>同じデッキを選択中です。編集内容は自分とCPUの両方に反映されます。</p>
   <button type="button" id="attributeStart">対戦を始める</button>
   <details id="attributeEditor">
     <summary>試作用デッキを編集</summary>
@@ -10230,7 +10282,7 @@ globalThis.AttributeManaScreen = (() => {
   const definitions = CARD_DEFINITIONS;
   const startLabel = '対戦を始める';
   const edited = {};
-  let saveError = '';
+  let saveError = '', retrySave = false;
   const countsFor = id => edited[id] ?? decks[id].counts;
 
   function validDraft(counts) {
@@ -10255,7 +10307,8 @@ globalThis.AttributeManaScreen = (() => {
     try {
       cpuLocalStorage.setItem(storageKey, JSON.stringify({version: 2, edited, player: playerSelect.value, cpu: cpuSelect.value}));
       saveError = '';
-    } catch { saveError = '試作データを保存できませんでした。'; }
+      retrySave = false;
+    } catch { retrySave = true; saveError = '試作データを保存できませんでした。'; }
   }
   function deckFor(side) {
     const value = side === 'p' ? playerSelect.value : cpuSelect.value;
@@ -10282,10 +10335,13 @@ globalThis.AttributeManaScreen = (() => {
   }
   function updateSetup() {
     const totals = [playerSelect, cpuSelect].map(select => DeckValidation.total(countsFor(select.value)));
+    el('attributeSaveWarning').textContent = saveError;
+    el('attributeSaveWarning').hidden = !saveError;
+    el('attributeShared').hidden = playerSelect.value !== cpuSelect.value;
     enter.disabled = totals.some(total => total !== 40);
     enter.textContent = enter.disabled ? '双方のデッキを40枚にしてください' : startLabel;
     const counts = countsFor(editSelect.value), total = DeckValidation.total(counts);
-    status.textContent = [decks[editSelect.value].name + ' ' + total + ' / 40枚', saveError].filter(Boolean).join('　');
+    status.textContent = decks[editSelect.value].name + ' ' + total + ' / 40枚';
     renderRows();
   }
   let catalog;
@@ -10532,6 +10588,11 @@ globalThis.AttributeManaScreen = (() => {
   function start() {
     if (setup.hidden || enter.disabled || ![playerSelect, cpuSelect].every(item => DeckValidation.valid(countsFor(item.value)))) return;
     if (detail.open) detail.close();
+    if (S.gameOver) {
+      if (retrySave) { save(); updateSetup(); }
+      if (!saveError) P2ResultUI.exit('replay');
+      return;
+    }
     setup.hidden = true;
     const note = el('cpuDeckMatchNotice');
     note.textContent = '属性マナ試作 ｜ 自分 ' + decks[playerSelect.value].name + '・CPU ' + decks[cpuSelect.value].name;
@@ -10560,9 +10621,139 @@ globalThis.AttributeManaScreen = (() => {
     updateSetup();
     if (cpuSessionStorage.getItem('cardTacticsStartInGame') === '1') {
       cpuSessionStorage.removeItem('cardTacticsStartInGame');
-      start();
+      // Replay needs the exported deckFor and renderCard methods.
+      queueMicrotask(start);
     }
   }
-  return {text, deckFor, pick, renderCard, getCardPayment, getFlexPayment, refresh, clearPayments, closeInspection};
+  function returnToSetup(edit) {
+    closeInspection();
+    el('app').classList.add('gameScreenHidden');
+    setup.hidden = false;
+    editSelect.value = playerSelect.value;
+    el('attributeEditor').open = edit;
+    updateSetup();
+    setup.scrollTop = 0;
+    window.scrollTo(0, 0);
+  }
+  return {returnToSetup, text, deckFor, pick, renderCard, getCardPayment, getFlexPayment, refresh, clearPayments, closeInspection};
+})();
+</script><script>// Navigation only. Replay remains a fresh document via the existing P2 exit controller.
+globalThis.ResultNavigation = (() => {
+  const el = id => document.getElementById(id);
+  const overlay = el('overlay'), replay = el('playAgain'), title = el('resultToTitle');
+  const back = document.querySelector('.gameTopBar button[onclick="returnToTitle()"]');
+  const original = back.textContent;
+  let reviewing = false, opening = false;
+  function button(id, text, before, action) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.id = id;
+    b.textContent = text;
+    b.hidden = true;
+    b.onclick = () => {
+      if (overlay.classList.contains('localResult') && S.gameOver && !opening && !P2ResultUI.leaving) action();
+    };
+    before.before(b);
+    return b;
+  }
+  const edit = button('resultEdit','デッキを編集する',title,async () => {
+    if (isAttributeManaPage) return trial(true);
+    opening = replay.disabled = title.disabled = true;
+    try {
+      await DeckBuilder.open(true);
+      if (el('deckBuilderScreen').style.display === 'block') {
+        overlay.classList.remove('show');
+        CardResourceUI.position();
+        window.scrollTo(0,0);
+      }
+    } finally { opening = replay.disabled = title.disabled = false; }
+  });
+  function trial(editing) {
+    overlay.classList.remove('show');
+    document.body.classList.remove('result-open');
+    AttributeManaScreen.returnToSetup(editing);
+    CardResourceUI.position();
+  }
+  const settings = button('resultSettings','対戦設定を変更する',title,() => {
+    if (isAttributeManaPage) return trial(false);
+    el('settingsButton').click();
+    el('cpuDeckChoice').closest('.settingsGroup').scrollIntoView({block:'center'});
+  });
+  const start = button('settingsBattle','この設定で対戦',el('settingsClose'),() => P2ResultUI.exit('replay'));
+  const review = button('resultReview','盤面・戦闘ログを確認する',title,() => {
+    reviewing = true;
+    overlay.classList.remove('show');
+    document.body.classList.remove('result-open');
+    document.body.classList.add('resultReview');
+    back.textContent = '対戦結果に戻る';
+    NormalGameUI.closeReader();
+    el('infoContent').textContent = '対戦終了時の盤面です。駒や手札をタップすると詳細を確認できます。';
+    CardResourceUI.position();
+    back.focus({preventScroll:true});
+    window.scrollTo(0,0);
+  });
+
+  function showResult() {
+    document.body.classList.add('result-open');
+    overlay.classList.add('show');
+    replay.focus({preventScroll:true});
+  }
+  function returnFromEditor() {
+    el('app').classList.remove('gameScreenHidden');
+    window.scrollTo(0,0);
+    renderPieceOverlay();
+    CardResourceUI.position();
+    showResult();
+  }
+  function refresh(enabled) {
+    overlay.classList.toggle('localResult', !!enabled);
+    for (const b of [edit,settings,review]) b.hidden = !enabled;
+    start.hidden = !enabled || isAttributeManaPage;
+    if (!enabled) return;
+    // Retain the anchor used by the portrait deck and hand counters after the last turn.
+    const turn = el('turnIndicator');
+    turn.hidden = false;
+    turn.textContent = '対戦終了';
+    turn.classList.remove('ownTurn','enemyTurn');
+    CardResourceUI.position();
+    replay.textContent = 'もう一度対戦';
+    if (isAttributeManaPage) title.textContent = '試作メニューに戻る';
+  }
+
+  // A positive list of inspection controls. Never dispatch a match click or change S.inspect.
+  window.addEventListener('click', event => {
+    if (!reviewing) return;
+    const hit = event.target;
+    if (hit.closest('.layoutLog,.graveButton,#battleReader,[data-scroll-hand],#handScrollLeft,#handScrollRight')) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const info = el('infoContent');
+    if (back.contains(hit)) {
+      reviewing = false;
+      back.textContent = original;
+      NormalGameUI.closeReader();
+      document.body.classList.remove('resultReview');
+      showResult();
+      return;
+    }
+    const cell = hit.closest('#board [data-cell]'), king = hit.closest('.royalPedestal,.king');
+    const card = hit.closest('#hand .card');
+    const related = hit.closest('#infoContent [data-related]');
+    if (!cell && !king && !card && !related) return;
+    NormalGameUI.closeReader();
+    if (card || related) {
+      const id = related?.dataset.related ?? S.hand[Array.from(el('hand').children).indexOf(card)];
+      NormalGameUI.renderBaseCard(info,id,CARD_DEFINITIONS,S.attributeMana?AttributeManaScreen.text:null);
+    } else if (king) {
+      const self = king.id==='playerPedestal'||!!king.closest('.kingZone.player');
+      info.textContent = (self?'あなたの王　HP '+S.pHp:'相手の王　HP '+S.cHp);
+    } else {
+      const k = Number(cell.dataset.cell), p = S.board[k];
+      const escape = text => {const span=document.createElement('span');span.textContent=text;return span.innerHTML;};
+      info.innerHTML = p ? creatureInfo(p,k,escape,text=>'<div class="infoLine">'+escape(text)+'</div>') : '';
+    }
+    info.scrollTop = 0;
+  },true);
+  return {refresh,returnFromEditor,get reviewing(){return reviewing;}};
 })();
 </script></body></html>
