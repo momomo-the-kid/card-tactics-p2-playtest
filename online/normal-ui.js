@@ -180,10 +180,65 @@ function projectCells(cells,wrap){
  refreshCellRings(cells,wrap,grid);
 }
 
+// Only public combat inputs cross this boundary. No command, turn start, or
+// future board is constructed. Refresh the selected copy using Core's rule.
+function enemyRange(core,refreshRights,definitions,{board,enchantments,abilityControls,viewer,activeSide,from,mana,maxMana}){
+ const unit=board[from];
+ if(!unit||unit.side===viewer)return null;
+ const refresh=activeSide===viewer,copy={...unit},cells=board.slice();
+ if(refresh)refreshRights(copy);
+ cells[from]=copy;
+ const state={board:cells,abilityControls,enchantments:enchantments.filter(e=>!e.hidden&&e.cardId!=='マイン'),
+  players:{[unit.side]:{mana:refresh?maxMana:mana}}};
+ const {moves,attackRange,king}=core.previewCombat(state,from,definitions);
+ return {from,moves,attackRange,king};
+}
+
+// Keep inspection separate from legal targets, hit testing and the CPU animation.
+function showEnemyRange(range){
+ const board=$('board');
+ if(!board)return;
+ $('playerPedestal')?.classList.toggle('enemyReach',!!range?.king);
+ if(!range&&!board.querySelector('[data-enemy-range]'))return;
+ const cells=board.querySelectorAll('.cell');
+ for(const c of cells){
+  const k=Number(c.dataset.cell),move=range?.moves.includes(k),attack=range?.attackRange.includes(k);
+  const kind=k===range?.from?'origin':move&&attack?'both':move?'move':attack?'attack':null;
+  if(kind){
+   c.dataset.enemyRange=kind;
+   if(!c.querySelector('.enemyShade')){
+    const shade=document.createElement('span');
+    shade.className='enemyShade';shade.setAttribute('aria-hidden','true');c.append(shade);
+   }
+  }else if(c.hasAttribute('data-enemy-range')){
+   delete c.dataset.enemyRange;c.querySelector('.enemyShade')?.remove();
+  }
+ }
+ const wrap=board.closest('.boardWrap');
+ if(wrap.dataset.renderMode==='projected')drawEnemyRings(cells,wrap,wrap.querySelector('.boardGrid'));
+}
+function drawEnemyRings(cells,wrap,grid){
+ grid.querySelectorAll('.enemyRing').forEach(e=>e.remove());
+ for(const c of cells){
+  if(!c.dataset.enemyRange)continue;
+  const foot=c.querySelector('[data-plane-point="foot"]');
+  if(!foot)continue;
+  const center=screenPoint(foot,wrap);
+  const inset=c.dataset.enemyRange==='origin' ? .055 : .16;
+  const ring=document.createElementNS('http://www.w3.org/2000/svg','polygon');
+  ring.setAttribute('class','enemyRing '+c.dataset.enemyRange);
+  ring.setAttribute('points',['nw','ne','se','sw'].map(name=>{
+   const p=screenPoint(c.querySelector('[data-plane-point='+name+']'),wrap);
+   return [p.x+(center.x-p.x)*inset,p.y+(center.y-p.y)*inset].join(',');
+  }).join(' '));
+  grid.append(ring);
+ }
+}
 function refreshCellRings(cells,wrap,grid){grid.querySelectorAll('polygon,text').forEach(e=>e.remove());
  // These rings reflect existing presenter classes, never recalculate legal actions.
  for(const c of cells)if(c.classList.contains('cellEnchanted')&&!current?.board[Number(c.dataset.cell)]){const e=document.createElementNS('http://www.w3.org/2000/svg','text'),p=screenPoint(c.querySelector('[data-plane-point="foot"]'),wrap);e.setAttribute('x',p.x);e.setAttribute('y',p.y+4);e.setAttribute('text-anchor','middle');e.setAttribute('font-size','12');e.dataset.cellEffect=c.dataset.cell;e.textContent=c.classList.contains('ownMine')?'✹':'🔮';grid.append(e);}
 
+ drawEnemyRings(cells,wrap,grid);
  for(const c of cells){const colors=[['selected','#55a8ff'],['spellTarget','#ffad4e'],['cpuSelected','#ffd36b'],['cellEnchanted','#9b7cff']];for(const [name,color]of colors)if(c.classList.contains(name)){const e=document.createElementNS('http://www.w3.org/2000/svg','polygon');e.setAttribute('points',['nw','ne','se','sw'].map(name=>{const p=screenPoint(c.querySelector('[data-plane-point='+name+']'),wrap);return p.x+','+p.y;}).join(' '));e.setAttribute('fill','none');e.setAttribute('stroke',color);e.setAttribute('stroke-width','3');e.dataset.highlight=name;grid.append(e);}}
 }
 function syncLayout(){
@@ -1691,5 +1746,5 @@ function graveyardHTML(cards,label){
  function globalDetailHTML(card,definition,description){return card?`<div class="infoName">${escape(card.cardId)}</div>`+infoLine(`全体エンチャント / コスト ${definition?.cost??'-'}`)+(card.remainingTurns!=null?infoLine(`残り ${card.remainingTurns}ターン`):'')+`<div class="infoEffect">${escape(description||'')}</div><button type="button" class="useCardButton" data-effects-back>一覧に戻る</button>`:`<div class="infoName">全体エンチャント</div>`+infoLine('このエンチャントの効果は終了しました。');}
  function bindInfoScroll(){const panel=$('infoContent'),up=$('infoScrollUp'),down=$('infoScrollDown');if(!panel||!up||!down)return ()=>{};const update=()=>{const r=panel.getBoundingClientRect(),can=panel.scrollHeight>panel.clientHeight+3;for(const [el,on,y]of [[up,can&&panel.scrollTop>3,r.top+4],[down,can&&panel.scrollTop+panel.clientHeight<panel.scrollHeight-3,r.bottom-20]]){el.classList.toggle('show',on);el.style.left=(r.left+r.width/2-8)+'px';el.style.top=y+'px';}};panel.addEventListener('scroll',update,{passive:true});window.addEventListener('resize',update);if(typeof ResizeObserver!=='undefined')new ResizeObserver(update).observe(panel);return update;}
  function hitBurst(element,{id,remaining=710}={}){if(!element||matchMedia('(prefers-reduced-motion: reduce)').matches)return;element.querySelectorAll('.sharedHitBurst').forEach(n=>n.remove());const burst=document.createElement('span');burst.className='sharedHitBurst';burst.textContent='✴️';burst.dataset.hitFx=String(id);burst.style.animationDuration=Math.max(80,remaining)+'ms';element.append(burst);return burst;}
-globalThis.NormalGameUI=Object.freeze({renderBaseCard,bindReader,openGraveyard,closeReader,refreshReader,setNotice,renderDetailStatus,cardUseReason,mandatoryPrompt,dispelEffectLabel,creaturePairGuide,paidAbilityReason,paidAbilitySelection,startPlayPresentation,presentBattleAction,syncBattleChoice,presentAdvanceRewards,attackImpacts,presentHpNumbers,clearAttackDamage,presentBattleOutcome,clearBattleOutcome,battleLogNotice,restoreLatestAction,tutorialSelectors,refreshTutorialGeometry,presentTutorial,clear(){battleChoiceContext=null;closeReader();globalThis.CardResourceUI?.clear();current=null;detailContext=null;detailNotice=null;statusPhase.clear();clearAttackDamage();clearBattleOutcome();clearOpponentCards();cancelTurnPresentation();SummonPresentation.clear();},renderPieces,creatureDisplay,ACTION_SVG,positionRoyalPedestals,landscapeRoyalResourceGroup,cardHTML,rangeDiagram,rangePair,requestCreatureAsset,renderCreatureDetailImage,createVisualSettings,renderTurn,bindHandScroll,attackStatus,creatureInfoHTML,moraleHTML,graveyardHTML,globalEffectsHTML,globalDetailHTML,bindInfoScroll,hitBurst,showOpening,showTurn,turnPresentationBusy,cancelTurnPresentation,clearOpponentCards});
+globalThis.NormalGameUI=Object.freeze({enemyRange,showEnemyRange,renderBaseCard,bindReader,openGraveyard,closeReader,refreshReader,setNotice,renderDetailStatus,cardUseReason,mandatoryPrompt,dispelEffectLabel,creaturePairGuide,paidAbilityReason,paidAbilitySelection,startPlayPresentation,presentBattleAction,syncBattleChoice,presentAdvanceRewards,attackImpacts,presentHpNumbers,clearAttackDamage,presentBattleOutcome,clearBattleOutcome,battleLogNotice,restoreLatestAction,tutorialSelectors,refreshTutorialGeometry,presentTutorial,clear(){battleChoiceContext=null;closeReader();globalThis.CardResourceUI?.clear();current=null;detailContext=null;detailNotice=null;statusPhase.clear();clearAttackDamage();clearBattleOutcome();clearOpponentCards();cancelTurnPresentation();SummonPresentation.clear();},renderPieces,creatureDisplay,ACTION_SVG,positionRoyalPedestals,landscapeRoyalResourceGroup,cardHTML,rangeDiagram,rangePair,requestCreatureAsset,renderCreatureDetailImage,createVisualSettings,renderTurn,bindHandScroll,attackStatus,creatureInfoHTML,moraleHTML,graveyardHTML,globalEffectsHTML,globalDetailHTML,bindInfoScroll,hitBurst,showOpening,showTurn,turnPresentationBusy,cancelTurnPresentation,clearOpponentCards});
 })();

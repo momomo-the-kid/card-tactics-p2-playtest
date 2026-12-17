@@ -835,6 +835,27 @@ body.battleOutcomeActive #overlay,body.battleOutcomeActive #tutorialCoach{visibi
  font-variant-numeric:tabular-nums;white-space:nowrap
 }
 
+/* The tint lives below the piece HUD and never changes the input geometry. */
+#board .enemyShade{
+ position:absolute;inset:0;pointer-events:none;background:var(--enemy-tint,transparent)
+}
+[data-enemy-range=move]{--enemy-tint:rgba(103,184,255,.66)}
+[data-enemy-range=attack]{--enemy-tint:rgba(255,122,122,.66)}
+[data-enemy-range=both]{--enemy-tint:rgba(183,131,255,.66)}
+body:not(.projected-board) .enemyShade::after{
+ content:"";position:absolute;inset:8%;border:1.6px dashed #192039;
+ filter:drop-shadow(0 0 1px white)
+}
+body:not(.projected-board) [data-enemy-range=origin] .enemyShade::after{
+ inset:2%;border:3px solid #ee2839;box-shadow:0 0 0 1px #ffdbd8,inset 0 0 0 1px #68101b
+}
+.boardGrid .enemyRing{
+ fill:none;stroke:#192039;stroke-dasharray:4 3;stroke-width:1.5;stroke-linejoin:round;
+ filter:drop-shadow(0 0 1px white);pointer-events:none
+}
+.boardGrid .enemyRing.origin{stroke:#ee2839;stroke-dasharray:none;stroke-width:3}
+.royalPedestal.enemyReach .royalPlatform polygon{stroke:#ff9696;stroke-dasharray:5 3;stroke-width:3}
+
 /* P3 comparison presentation: editable templates own structure; CSS owns viewport layout. */
 .boardPlane{display:block;position:absolute;inset:0;perspective:none;transform-style:flat}.boardGrid,.royalFoot{display:none}
 .planePoint{position:absolute;width:0;height:0;pointer-events:none}

@@ -905,6 +905,27 @@ body.battleOutcomeActive #overlay,body.battleOutcomeActive #tutorialCoach{visibi
  font-variant-numeric:tabular-nums;white-space:nowrap
 }
 
+/* The tint lives below the piece HUD and never changes the input geometry. */
+#board .enemyShade{
+ position:absolute;inset:0;pointer-events:none;background:var(--enemy-tint,transparent)
+}
+[data-enemy-range=move]{--enemy-tint:rgba(103,184,255,.66)}
+[data-enemy-range=attack]{--enemy-tint:rgba(255,122,122,.66)}
+[data-enemy-range=both]{--enemy-tint:rgba(183,131,255,.66)}
+body:not(.projected-board) .enemyShade::after{
+ content:"";position:absolute;inset:8%;border:1.6px dashed #192039;
+ filter:drop-shadow(0 0 1px white)
+}
+body:not(.projected-board) [data-enemy-range=origin] .enemyShade::after{
+ inset:2%;border:3px solid #ee2839;box-shadow:0 0 0 1px #ffdbd8,inset 0 0 0 1px #68101b
+}
+.boardGrid .enemyRing{
+ fill:none;stroke:#192039;stroke-dasharray:4 3;stroke-width:1.5;stroke-linejoin:round;
+ filter:drop-shadow(0 0 1px white);pointer-events:none
+}
+.boardGrid .enemyRing.origin{stroke:#ee2839;stroke-dasharray:none;stroke-width:3}
+.royalPedestal.enemyReach .royalPlatform polygon{stroke:#ff9696;stroke-dasharray:5 3;stroke-width:3}
+
 /* P3 comparison presentation: editable templates own structure; CSS owns viewport layout. */
 .boardPlane{display:block;position:absolute;inset:0;perspective:none;transform-style:flat}.boardGrid,.royalFoot{display:none}
 .planePoint{position:absolute;width:0;height:0;pointer-events:none}
@@ -1359,7 +1380,7 @@ globalThis.cpuSessionStorage = cpuPageStorage('sessionStorage');
 </head><body>
 <div id="titleScreen">
   <h1 class="titleLogo">CARD×TACTICS</h1>
-  <div class="titleVersion" data-build="p3-advance-status-v87">ver p3-advance-status-v87</div>
+  <div class="titleVersion" data-build="p3-enemy-range-v88">ver p3-enemy-range-v88</div>
   <p id="benchmarkTrialLabel">クリーチャー基準・試験版</p><div class="titleMenu">
     <button type="button" onclick="startTutorial()">チュートリアル</button>
     <p class="activeDeckLabel" role="status"></p><p id="cpuDeckTitle" role="status"></p><button id="cpuTitleSettings" type="button">CPU設定</button><button id="storyEntry" type="button">ストーリー</button><a id="attributeEntry" href="./?mode=attribute-mana">属性マナ試作</a><button type="button" onclick="startGameScreen()">ゲームプレイ</button><a id="onlineEntry" href="./online/" style="padding:12px;background:#4d86c7;color:white;border-radius:10px">オンライン対戦</a>
@@ -2681,10 +2702,65 @@ function projectCells(cells,wrap){
  refreshCellRings(cells,wrap,grid);
 }
 
+// Only public combat inputs cross this boundary. No command, turn start, or
+// future board is constructed. Refresh the selected copy using Core's rule.
+function enemyRange(core,refreshRights,definitions,{board,enchantments,abilityControls,viewer,activeSide,from,mana,maxMana}){
+ const unit=board[from];
+ if(!unit||unit.side===viewer)return null;
+ const refresh=activeSide===viewer,copy={...unit},cells=board.slice();
+ if(refresh)refreshRights(copy);
+ cells[from]=copy;
+ const state={board:cells,abilityControls,enchantments:enchantments.filter(e=>!e.hidden&&e.cardId!=='マイン'),
+  players:{[unit.side]:{mana:refresh?maxMana:mana}}};
+ const {moves,attackRange,king}=core.previewCombat(state,from,definitions);
+ return {from,moves,attackRange,king};
+}
+
+// Keep inspection separate from legal targets, hit testing and the CPU animation.
+function showEnemyRange(range){
+ const board=$('board');
+ if(!board)return;
+ $('playerPedestal')?.classList.toggle('enemyReach',!!range?.king);
+ if(!range&&!board.querySelector('[data-enemy-range]'))return;
+ const cells=board.querySelectorAll('.cell');
+ for(const c of cells){
+  const k=Number(c.dataset.cell),move=range?.moves.includes(k),attack=range?.attackRange.includes(k);
+  const kind=k===range?.from?'origin':move&&attack?'both':move?'move':attack?'attack':null;
+  if(kind){
+   c.dataset.enemyRange=kind;
+   if(!c.querySelector('.enemyShade')){
+    const shade=document.createElement('span');
+    shade.className='enemyShade';shade.setAttribute('aria-hidden','true');c.append(shade);
+   }
+  }else if(c.hasAttribute('data-enemy-range')){
+   delete c.dataset.enemyRange;c.querySelector('.enemyShade')?.remove();
+  }
+ }
+ const wrap=board.closest('.boardWrap');
+ if(wrap.dataset.renderMode==='projected')drawEnemyRings(cells,wrap,wrap.querySelector('.boardGrid'));
+}
+function drawEnemyRings(cells,wrap,grid){
+ grid.querySelectorAll('.enemyRing').forEach(e=>e.remove());
+ for(const c of cells){
+  if(!c.dataset.enemyRange)continue;
+  const foot=c.querySelector('[data-plane-point="foot"]');
+  if(!foot)continue;
+  const center=screenPoint(foot,wrap);
+  const inset=c.dataset.enemyRange==='origin' ? .055 : .16;
+  const ring=document.createElementNS('http://www.w3.org/2000/svg','polygon');
+  ring.setAttribute('class','enemyRing '+c.dataset.enemyRange);
+  ring.setAttribute('points',['nw','ne','se','sw'].map(name=>{
+   const p=screenPoint(c.querySelector('[data-plane-point='+name+']'),wrap);
+   return [p.x+(center.x-p.x)*inset,p.y+(center.y-p.y)*inset].join(',');
+  }).join(' '));
+  grid.append(ring);
+ }
+}
 function refreshCellRings(cells,wrap,grid){grid.querySelectorAll('polygon,text').forEach(e=>e.remove());
  // These rings reflect existing presenter classes, never recalculate legal actions.
  for(const c of cells)if(c.classList.contains('cellEnchanted')&&!current?.board[Number(c.dataset.cell)]){const e=document.createElementNS('http://www.w3.org/2000/svg','text'),p=screenPoint(c.querySelector('[data-plane-point="foot"]'),wrap);e.setAttribute('x',p.x);e.setAttribute('y',p.y+4);e.setAttribute('text-anchor','middle');e.setAttribute('font-size','12');e.dataset.cellEffect=c.dataset.cell;e.textContent=c.classList.contains('ownMine')?'✹':'🔮';grid.append(e);}
 
+ drawEnemyRings(cells,wrap,grid);
  for(const c of cells){const colors=[['selected','#55a8ff'],['spellTarget','#ffad4e'],['cpuSelected','#ffd36b'],['cellEnchanted','#9b7cff']];for(const [name,color]of colors)if(c.classList.contains(name)){const e=document.createElementNS('http://www.w3.org/2000/svg','polygon');e.setAttribute('points',['nw','ne','se','sw'].map(name=>{const p=screenPoint(c.querySelector('[data-plane-point='+name+']'),wrap);return p.x+','+p.y;}).join(' '));e.setAttribute('fill','none');e.setAttribute('stroke',color);e.setAttribute('stroke-width','3');e.dataset.highlight=name;grid.append(e);}}
 }
 function syncLayout(){
@@ -4192,7 +4268,7 @@ function graveyardHTML(cards,label){
  function globalDetailHTML(card,definition,description){return card?`<div class="infoName">${escape(card.cardId)}</div>`+infoLine(`全体エンチャント / コスト ${definition?.cost??'-'}`)+(card.remainingTurns!=null?infoLine(`残り ${card.remainingTurns}ターン`):'')+`<div class="infoEffect">${escape(description||'')}</div><button type="button" class="useCardButton" data-effects-back>一覧に戻る</button>`:`<div class="infoName">全体エンチャント</div>`+infoLine('このエンチャントの効果は終了しました。');}
  function bindInfoScroll(){const panel=$('infoContent'),up=$('infoScrollUp'),down=$('infoScrollDown');if(!panel||!up||!down)return ()=>{};const update=()=>{const r=panel.getBoundingClientRect(),can=panel.scrollHeight>panel.clientHeight+3;for(const [el,on,y]of [[up,can&&panel.scrollTop>3,r.top+4],[down,can&&panel.scrollTop+panel.clientHeight<panel.scrollHeight-3,r.bottom-20]]){el.classList.toggle('show',on);el.style.left=(r.left+r.width/2-8)+'px';el.style.top=y+'px';}};panel.addEventListener('scroll',update,{passive:true});window.addEventListener('resize',update);if(typeof ResizeObserver!=='undefined')new ResizeObserver(update).observe(panel);return update;}
  function hitBurst(element,{id,remaining=710}={}){if(!element||matchMedia('(prefers-reduced-motion: reduce)').matches)return;element.querySelectorAll('.sharedHitBurst').forEach(n=>n.remove());const burst=document.createElement('span');burst.className='sharedHitBurst';burst.textContent='✴️';burst.dataset.hitFx=String(id);burst.style.animationDuration=Math.max(80,remaining)+'ms';element.append(burst);return burst;}
-globalThis.NormalGameUI=Object.freeze({renderBaseCard,bindReader,openGraveyard,closeReader,refreshReader,setNotice,renderDetailStatus,cardUseReason,mandatoryPrompt,dispelEffectLabel,creaturePairGuide,paidAbilityReason,paidAbilitySelection,startPlayPresentation,presentBattleAction,syncBattleChoice,presentAdvanceRewards,attackImpacts,presentHpNumbers,clearAttackDamage,presentBattleOutcome,clearBattleOutcome,battleLogNotice,restoreLatestAction,tutorialSelectors,refreshTutorialGeometry,presentTutorial,clear(){battleChoiceContext=null;closeReader();globalThis.CardResourceUI?.clear();current=null;detailContext=null;detailNotice=null;statusPhase.clear();clearAttackDamage();clearBattleOutcome();clearOpponentCards();cancelTurnPresentation();SummonPresentation.clear();},renderPieces,creatureDisplay,ACTION_SVG,positionRoyalPedestals,landscapeRoyalResourceGroup,cardHTML,rangeDiagram,rangePair,requestCreatureAsset,renderCreatureDetailImage,createVisualSettings,renderTurn,bindHandScroll,attackStatus,creatureInfoHTML,moraleHTML,graveyardHTML,globalEffectsHTML,globalDetailHTML,bindInfoScroll,hitBurst,showOpening,showTurn,turnPresentationBusy,cancelTurnPresentation,clearOpponentCards});
+globalThis.NormalGameUI=Object.freeze({enemyRange,showEnemyRange,renderBaseCard,bindReader,openGraveyard,closeReader,refreshReader,setNotice,renderDetailStatus,cardUseReason,mandatoryPrompt,dispelEffectLabel,creaturePairGuide,paidAbilityReason,paidAbilitySelection,startPlayPresentation,presentBattleAction,syncBattleChoice,presentAdvanceRewards,attackImpacts,presentHpNumbers,clearAttackDamage,presentBattleOutcome,clearBattleOutcome,battleLogNotice,restoreLatestAction,tutorialSelectors,refreshTutorialGeometry,presentTutorial,clear(){battleChoiceContext=null;closeReader();globalThis.CardResourceUI?.clear();current=null;detailContext=null;detailNotice=null;statusPhase.clear();clearAttackDamage();clearBattleOutcome();clearOpponentCards();cancelTurnPresentation();SummonPresentation.clear();},renderPieces,creatureDisplay,ACTION_SVG,positionRoyalPedestals,landscapeRoyalResourceGroup,cardHTML,rangeDiagram,rangePair,requestCreatureAsset,renderCreatureDetailImage,createVisualSettings,renderTurn,bindHandScroll,attackStatus,creatureInfoHTML,moraleHTML,graveyardHTML,globalEffectsHTML,globalDetailHTML,bindInfoScroll,hitBurst,showOpening,showTurn,turnPresentationBusy,cancelTurnPresentation,clearOpponentCards});
 })();
 </script><script>
 (function(){const modules={"./game-core.cjs":function(module,exports,require){
@@ -6721,7 +6797,7 @@ function atKing(a,side){return ['king','player'].includes(a.target?.kind)&&a.tar
 function same(a,b){return JSON.stringify(a)===JSON.stringify(b);}
 module.exports={id,target,view,selection,atCell,atKing,same};
 
-}};const cache={};function load(id){if(cache[id])return cache[id].exports;const module=cache[id]={exports:{}};modules[id](module,module.exports,load);return module.exports;}globalThis.EffectiveRules=load("./effective-rules.js");globalThis.R3Command=load("./r3-command-pilot.cjs");globalThis.R4Command=load("./r4-command-bridge.cjs");globalThis.R5Command=load("./r5-command-bridge.cjs");globalThis.R11Exchange=load("./resolution-exchange.cjs");globalThis.R12Core=load("./game-core.cjs");globalThis.A6SurrenderBridge=load("./surrender-bridge.cjs");globalThis.R13View=load("./target-query-view.cjs");globalThis.DeckValidationFactory=load("./deck-validation.cjs");})();
+}};const cache={};function load(id){if(cache[id])return cache[id].exports;const module=cache[id]={exports:{}};modules[id](module,module.exports,load);return module.exports;}globalThis.CreatureStatus=load("./creature-status.cjs");globalThis.EffectiveRules=load("./effective-rules.js");globalThis.R3Command=load("./r3-command-pilot.cjs");globalThis.R4Command=load("./r4-command-bridge.cjs");globalThis.R5Command=load("./r5-command-bridge.cjs");globalThis.R11Exchange=load("./resolution-exchange.cjs");globalThis.R12Core=load("./game-core.cjs");globalThis.A6SurrenderBridge=load("./surrender-bridge.cjs");globalThis.R13View=load("./target-query-view.cjs");globalThis.DeckValidationFactory=load("./deck-validation.cjs");})();
 
 (function(root,f){if(typeof module==='object'&&module.exports)module.exports=f();else root.A5R1Abilities=f();})(globalThis,function(){
 'use strict';
@@ -8019,6 +8095,30 @@ const RANGE_ARROWS={'-1,-1':'↖','-1,0':'↑','-1,1':'↗','0,-1':'←','0,1':'
  '-2,-2':'↖','-2,0':'↑','-2,2':'↗','0,-2':'←','0,2':'→','2,-2':'↙','2,0':'↓','2,2':'↘'};
 function rangeDiagram(p,action){return NormalGameUI.rangeDiagram(p,action,pattern); }
 function rangePair(p){return `<div class="rangePair">${rangeDiagram(p,'move')}${rangeDiagram(p,'attack')}</div>`;}
+// This marker is local to the viewer and cannot survive an Undo snapshot.
+let enemyInspection=null;
+function inspectCpuCell(k){
+ const piece=S.board[k],repeat=enemyInspection?.selection===S.inspect&&S.inspect?.k===k;
+ S.inspect=piece?{kind:'piece',k}:{kind:'cell',k};
+ enemyInspection=piece?.side==='c'&&!repeat&&!TutorialController.active
+  ?{selection:S.inspect,revision:S.revision,id:piece.sourceInstanceId,type:piece.type}:null;
+}
+function syncEnemyInspection(){
+ const focus=enemyInspection,k=S.inspect?.k,piece=S.board[k];
+ if(!focus||focus.selection!==S.inspect||focus.revision!==S.revision||
+    piece?.side!=='c'||piece.sourceInstanceId!==focus.id||piece.type!==focus.type||
+    S.side!=='p'||S.gameOver||S.pendingChoice||S.tokenPlacement||S.cpuPreview||
+    S.card!==null||S.piece!==null||S.kingAttackMode||S.sorcererMode||TutorialController.active){
+  enemyInspection=null;
+  NormalGameUI.showEnemyRange(null);
+  return;
+ }
+ NormalGameUI.showEnemyRange(NormalGameUI.enemyRange(R12Core,CreatureStatus.refreshRights,CARD_DEFINITIONS,{
+  board:S.board,viewer:'p',activeSide:S.side,from:k,mana:S.manaBySide.c,maxMana:S.maxManaBySide.c,
+  enchantments:S.enchantments,abilityControls:S.abilityControls
+ }));
+}
+
 // Editable CPU detail body. The common presenter owns conditional reasons / prompts.
 function infoHTML(){
  const esc=x=>String(x).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -8050,7 +8150,7 @@ function inspectedCreatureType(){
 document.getElementById('infoContent').addEventListener('click',e=>{const b=e.target.closest('[data-effect-detail]');if(b)showGlobalEnchantmentCard(b.dataset.effectDetail);if(e.target.closest('[data-effects-back]'))showGlobalEnchantments();});
 function renderInfo(){
  const el=$("infoContent");if(!el)return;
- el.innerHTML=infoHTML();syncCpuSelectionStatus();
+ el.innerHTML=infoHTML();syncCpuSelectionStatus();syncEnemyInspection();
  const type=inspectedCreatureType();
  if(!type)return;
  const entry=requestCreatureAsset(type);
@@ -8696,7 +8796,7 @@ function castBetrayal(k){
  log(`裏切り：${piece.type}のコントローラーが${old==="p"?"あなた":"CPU"}から${next==="p"?"あなた":"CPU"}へ変更。所有者は${piece.owner==="p"?"あなた":"CPU"}のまま。`);msg(`${piece.type}が裏切った！`,"routine");render();flashBetrayal(k);commitPlayerActionUndo();
 }
 function flashBetrayal(k){const cell=$("board").children[k];if(!cell)return;const mark=document.createElement("span");mark.textContent="↩️";mark.style.cssText="position:absolute;z-index:12;left:50%;top:35%;transform:translate(-50%,-50%);font-size:30px;pointer-events:none;filter:drop-shadow(0 0 5px white)";cell.appendChild(mark);a4SetTimeout(()=>mark.remove(),650);}
-function clickCell(r,c){if(S.pendingChoice?.type==="guardian"){chooseGuardianCell(I(r,c));return;}if(S.pendingChoice?.type==="effectMove"){if(S.side==="p"&&!S.gameOver)chooseWindDestination(I(r,c));return;}if(S.side!=="p"||S.gameOver)return;let k=I(r,c);if(S.tokenPlacement){if(S.tokenPlacement.choices.includes(k)&&!S.board[k]){if(!createBarricade("p",k))return;msg("生成先を確定しました。","routine");commitPlayerActionUndo();}else msg("緑色の空きマスを選んでください。","guide");return;}if(!GameCore.combatInputAllowed())return;if(S.sorcererMode==="generate_golem"){usePaidAbility("generate_golem",{kind:"cell",k});return;}if(S.sorcererMode){if(S.board[k])sorcererCast({kind:"piece",k});else{S.sorcererMode=false;S.piece=null;S.inspect={kind:"cell",k};msg("対象外をタップしたため、魔法とソーサラーの選択を解除しました。");render();}return;}if(S.kingAttackMode==='royal_wind'){useRoyalWind('p',k);return;}if(S.kingAttackMode){if(kingAbilityTargets("p","awaken_attack").includes(k)&&S.board[k]?.side==="c"){S.kingAttackMode=false;activateKingAbility("p","awaken_attack",k)}else{msg("王の攻撃：自陣1段目にいるクリーチャーを選んでください。")}return;}if(S.card!==null){const selected=S.hand[S.card];if(!GameCore.selectedTargets().choices.some(a=>R13View.atCell(S,a,k))&&!(selected==='転移魔法'&&S.board[k]===S.teleportIdentity)){cancelCardSelection();return;}if(CARD_DEFINITIONS[selected]?.creaturePair){castCreaturePair(k);return}if(selected==="転移魔法"){castTeleport(k);return}if(selected==="解呪"){castDispel(k);return}if(selected==="裏切り"){castBetrayal(k);return}if(!cardCanTargetCell(selected,k,r)){cancelCardSelection();return}if(ENCHANT[selected]){enchantCast(k);return}if(SPELL[selected]){spellCast({kind:CARD_DEFINITIONS[selected]?.targetKind==="cell"?"cell":"piece",k});return}summon(S.card,r,c);return}let t=S.board[k];if(S.piece===null){if(t?.side==="p"){S.piece=k;S.inspect=null;msg(`${t.type}を選択中。移動先・攻撃対象・王を選べます。`,"routine");render()}else{S.inspect=t?{kind:"piece",k}:{kind:"cell",k};renderInfo()}return}let f=S.piece,p=S.board[f];if(!p){S.piece=null;render();return}if(t?.side==="p"&&!atk(p,f).includes(k)){S.piece=k;S.inspect=null;render();return}if(rel(p,f).includes(k)){beginPlayerActionUndo();if(!GameCore.move(f,k)){cancelPlayerActionUndo();return}S.piece=S.board[k]?k:null;log(`${p.type}が移動。`);render();if(!S.board[k])S.piece=null;commitPlayerActionUndo();return}if(atk(p,f).includes(k)){beginPlayerActionUndo();const hit=GameCore.attackCreature(f,k);if(!hit){cancelPlayerActionUndo();return}if(hit.pending){render();return;}log(`${p.type}が${t.type}を攻撃（-${hit.amount}）。`);if(S.gameOver)return;if(hit.defeated){log(`${t.type}を撃破！`);msg(`${t.type}を撃破！`,"routine")}else msg(`${t.type}のHPは${t.hp}。`,"routine");render();commitPlayerActionUndo();return}if(kingAtk(p,f)&&r===(p.side==="p"?0:4)&&c>=1&&c<=3){beginPlayerActionUndo();const kingHit=GameCore.attackKing(f);if(!kingHit){cancelPlayerActionUndo();return}log(`${p.type}が相手王を攻撃（-${kingHit.amount}）。`);commitPlayerActionUndo();if(S.gameOver)return;if(S.cHp<=0)return win();msg(`相手王に${kingHit.amount}ダメージ！`,"routine");render();return}S.piece=null;S.inspect=t?{kind:"piece",k}:{kind:"cell",k};render();msg("移動・攻撃範囲外をタップしたため、駒の選択を解除しました。")}
+function clickCell(r,c){if(S.pendingChoice?.type==="guardian"){chooseGuardianCell(I(r,c));return;}if(S.pendingChoice?.type==="effectMove"){if(S.side==="p"&&!S.gameOver)chooseWindDestination(I(r,c));return;}if(S.side!=="p"||S.gameOver)return;let k=I(r,c);if(S.tokenPlacement){if(S.tokenPlacement.choices.includes(k)&&!S.board[k]){if(!createBarricade("p",k))return;msg("生成先を確定しました。","routine");commitPlayerActionUndo();}else msg("緑色の空きマスを選んでください。","guide");return;}if(!GameCore.combatInputAllowed())return;if(S.sorcererMode==="generate_golem"){usePaidAbility("generate_golem",{kind:"cell",k});return;}if(S.sorcererMode){if(S.board[k])sorcererCast({kind:"piece",k});else{S.sorcererMode=false;S.piece=null;S.inspect={kind:"cell",k};msg("対象外をタップしたため、魔法とソーサラーの選択を解除しました。");render();}return;}if(S.kingAttackMode==='royal_wind'){useRoyalWind('p',k);return;}if(S.kingAttackMode){if(kingAbilityTargets("p","awaken_attack").includes(k)&&S.board[k]?.side==="c"){S.kingAttackMode=false;activateKingAbility("p","awaken_attack",k)}else{msg("王の攻撃：自陣1段目にいるクリーチャーを選んでください。")}return;}if(S.card!==null){const selected=S.hand[S.card];if(!GameCore.selectedTargets().choices.some(a=>R13View.atCell(S,a,k))&&!(selected==='転移魔法'&&S.board[k]===S.teleportIdentity)){cancelCardSelection();return;}if(CARD_DEFINITIONS[selected]?.creaturePair){castCreaturePair(k);return}if(selected==="転移魔法"){castTeleport(k);return}if(selected==="解呪"){castDispel(k);return}if(selected==="裏切り"){castBetrayal(k);return}if(!cardCanTargetCell(selected,k,r)){cancelCardSelection();return}if(ENCHANT[selected]){enchantCast(k);return}if(SPELL[selected]){spellCast({kind:CARD_DEFINITIONS[selected]?.targetKind==="cell"?"cell":"piece",k});return}summon(S.card,r,c);return}let t=S.board[k];if(S.piece===null){if(t?.side==="p"){S.piece=k;S.inspect=null;msg(`${t.type}を選択中。移動先・攻撃対象・王を選べます。`,"routine");render()}else{inspectCpuCell(k);renderInfo()}return}let f=S.piece,p=S.board[f];if(!p){S.piece=null;render();return}if(t?.side==="p"&&!atk(p,f).includes(k)){S.piece=k;S.inspect=null;render();return}if(rel(p,f).includes(k)){beginPlayerActionUndo();if(!GameCore.move(f,k)){cancelPlayerActionUndo();return}S.piece=S.board[k]?k:null;log(`${p.type}が移動。`);render();if(!S.board[k])S.piece=null;commitPlayerActionUndo();return}if(atk(p,f).includes(k)){beginPlayerActionUndo();const hit=GameCore.attackCreature(f,k);if(!hit){cancelPlayerActionUndo();return}if(hit.pending){render();return;}log(`${p.type}が${t.type}を攻撃（-${hit.amount}）。`);if(S.gameOver)return;if(hit.defeated){log(`${t.type}を撃破！`);msg(`${t.type}を撃破！`,"routine")}else msg(`${t.type}のHPは${t.hp}。`,"routine");render();commitPlayerActionUndo();return}if(kingAtk(p,f)&&r===(p.side==="p"?0:4)&&c>=1&&c<=3){beginPlayerActionUndo();const kingHit=GameCore.attackKing(f);if(!kingHit){cancelPlayerActionUndo();return}log(`${p.type}が相手王を攻撃（-${kingHit.amount}）。`);commitPlayerActionUndo();if(S.gameOver)return;if(S.cHp<=0)return win();msg(`相手王に${kingHit.amount}ダメージ！`,"routine");render();return}S.piece=null;inspectCpuCell(k);render();msg("移動・攻撃範囲外をタップしたため、駒の選択を解除しました。")}
 // Side IDs retain their board/ownership meaning even when CPU acts first.
 function chooseCpuFirstSide(){
  return crypto.getRandomValues(new Uint8Array(1))[0]%2===0?'p':'c';
@@ -10312,6 +10412,7 @@ globalThis.AttributeManaScreen = (() => {
     if (S.side !== 'p' || NormalGameUI.turnPresentationBusy() || !GameCore.combatInputAllowed()) return;
     const card = S.cardIdentities.p.hand[index];
     if (!card) return;
+    if (enemyInspection) { enemyInspection = null; NormalGameUI.showEnemyRange(null); }
     const revision = S.revision;
     const rule = M.requirement(card.cardId, definitions[card.cardId]);
     const view = R13View.view(S, 'p');

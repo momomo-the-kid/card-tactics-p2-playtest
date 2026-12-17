@@ -28,7 +28,7 @@
  function choose(o){if(o&&usable()){const result=B3Poc.choose(o.choiceId);if(result&&!result.ok){N.setNotice('操作を確定できませんでした：'+result.code,detailScope());renderInfo();}}}
  function belongs(o,v){const a=o.action;if(v.choice)return ['chooseTokenCell','chooseEffectCell','chooseGuardian'].includes(a.type);if(!selected)return false;
   if(selected.kind==='card')return a.instanceId===selected.id;
-  if(selected.kind==='piece')return (a.from===selected.cell||a.sourceInstanceId===v.board[selected.cell]?.sourceInstanceId)&&(['heal','generate_golem','wind_push'].includes(mode)?a.abilityId===mode:mode==='ability'?a.type==='activate_ability'&&a.abilityId==='sorcerer_bolt':['move','attack_creature','attack_king'].includes(a.type));
+  if(selected.kind==='piece')return v.board[selected.cell]?.side===v.viewer&&(a.from===selected.cell||a.sourceInstanceId===v.board[selected.cell]?.sourceInstanceId)&&(['heal','generate_golem','wind_push'].includes(mode)?a.abilityId===mode:mode==='ability'?a.type==='activate_ability'&&a.abilityId==='sorcerer_bolt':['move','attack_creature','attack_king'].includes(a.type));
   return selected.kind==='king'&&selected.side===v.viewer&&a.abilityId===(mode==='wind'?'royal_wind':mode==='ability'?'awaken_attack':null);
  }
  const atCell=(a,k,v)=>D[a.cardId]?.creaturePair&&source?v.board[k]?.sourceInstanceId===a.sourceInstanceId:a.to===k||a.target?.kind==='cell'&&a.target.k===k||a.target?.kind==='creature'&&v.board[k]?.sourceInstanceId===a.target.instanceId&&a.cardId!=='転移魔法';
@@ -43,7 +43,8 @@
    if(matches.length>1){target=a=>atCell(a,k,v);render(state);return;}
    if(v.choice)return;
   }
-  clear();selected=v.board[k]?{kind:'piece',cell:k}:{kind:'cell',cell:k};render(state);
+  const repeat=selected?.kind==='piece'&&selected.cell===k&&selected.preview;
+  clear();selected=v.board[k]?{kind:'piece',cell:k,preview:v.board[k].side!==v.viewer&&!repeat}:{kind:'cell',cell:k};render(state);
  }
  function king(side){if(!state?.view)return;
   if(usable()){let matches=options().filter(o=>atKing(o.action,side));if(selected?.kind==='card'&&selected.cardId==='マナ'&&side===state.view.viewer)matches=options();
@@ -158,7 +159,7 @@
    }
   },{enabled:!current.inFlight,deckCount:v.players[v.viewer].deckCount});
   if(priorState?.status!=='connected'||current.status!=='connected')presentedRevision=Math.max(presentedRevision,v.revision);
-  if(v.revision!==lastRevision||current.status!==lastStatus||current.inFlight)clear();lastRevision=v.revision;lastStatus=current.status;
+  if(v.revision!==lastRevision||current.status!==lastStatus||current.inFlight||waiting)clear();lastRevision=v.revision;lastStatus=current.status;
   const enemy=opposite(v.viewer),own=v.players[v.viewer],other=v.players[enemy],enabled=usable();
   $('assignment').textContent=(current.role==='host'?'ホスト':'ゲスト')+' / '+(v.viewer==='p'?'先攻（p）':'後攻（c）');$('turn').textContent='ターン '+v.turn+' / '+(v.activeSide===v.viewer?'あなたの手番':'相手の手番');CardResourceUI.render({enemyHand:v.players[enemy].handCount,ownDeck:own.deckCount,enemyDeck:other.deckCount});$('globalEnchantCount').textContent=v.enchantments.filter(e=>e.target?.kind==='global').length;
   for(const [id,value]of Object.entries({ownHp:own.kingHp,enemyHp:other.kingHp,ownMana:own.mana+'/'+own.maxMana,enemyMana:other.mana+'/'+other.maxMana,ownGrave:own.graveyard.length,enemyGrave:other.graveyard.length}))$(id).textContent=value;
@@ -167,8 +168,8 @@
   for(const e of document.querySelectorAll('[data-grave]'))e.onclick=()=>N.openGraveyard(e.dataset.grave==='own'?v.viewer:enemy);
   N.refreshReader();
   $('showEffects').onclick=()=>{clear();selected={kind:'effects'};render(state);};
-  const opts=options(),board=$('board'),combat=enabled&&selected?.kind==='piece'&&mode==='combat'?C.queryCombat(v,selected.cell,v.activeSide,D):null;board.replaceChildren();for(let i=0;i<25;i++){const k=v.viewer==='p'?i:24-i,p=v.board[k],e=button('',()=>cell(k),!enabled);e.className='cell';e.dataset.cell=k;e.setAttribute('aria-label',(Math.floor(k/5)+1)+'行'+(k%5+1)+'列'+(p?' '+p.type+' HP '+p.hp+' ATK '+v.power[k]:''));e.setAttribute('aria-disabled',String(!enabled));
-   if(selected?.kind==='piece'&&selected.cell===k)e.classList.add('selected');const at=enabled?opts.filter(o=>atCell(o.action,k,v)):[],move=at.some(o=>o.action.type==='move'),attack=at.some(o=>['attack_creature','activate_ability'].includes(o.action.type));if(at.length)e.classList.add('legal');const previewMove=!!combat?.moves.includes(k),previewAttack=!!combat?.attackRange.includes(k);if(previewMove||previewAttack)e.classList.add(previewMove&&previewAttack?'bothTarget':previewMove?'moveTarget':'attackTarget');else if(at.length)e.classList.add(move&&attack?'bothTarget':move?'moveTarget':attack?'attackTarget':at.some(o=>['summon','chooseTokenCell','chooseGuardian'].includes(o.action.type))?'summonTarget':'spellTarget');
+  const opts=options(),board=$('board'),combat=enabled&&selected?.kind==='piece'&&mode==='combat'&&v.board[selected.cell]?.side===v.viewer?C.queryCombat(v,selected.cell,v.activeSide,D):null;board.replaceChildren();for(let i=0;i<25;i++){const k=v.viewer==='p'?i:24-i,p=v.board[k],e=button('',()=>cell(k),!enabled);e.className='cell';e.dataset.cell=k;e.setAttribute('aria-label',(Math.floor(k/5)+1)+'行'+(k%5+1)+'列'+(p?' '+p.type+' HP '+p.hp+' ATK '+v.power[k]:''));e.setAttribute('aria-disabled',String(!enabled));
+   if(selected?.kind==='piece'&&selected.cell===k&&p?.side===v.viewer)e.classList.add('selected');const at=enabled?opts.filter(o=>atCell(o.action,k,v)):[],move=at.some(o=>o.action.type==='move'),attack=at.some(o=>['attack_creature','activate_ability'].includes(o.action.type));if(at.length)e.classList.add('legal');const previewMove=!!combat?.moves.includes(k),previewAttack=!!combat?.attackRange.includes(k);if(previewMove||previewAttack)e.classList.add(previewMove&&previewAttack?'bothTarget':previewMove?'moveTarget':'attackTarget');else if(at.length)e.classList.add(move&&attack?'bothTarget':move?'moveTarget':attack?'attackTarget':at.some(o=>['summon','chooseTokenCell','chooseGuardian'].includes(o.action.type))?'summonTarget':'spellTarget');
    if(v.enchantments.some(x=>x.cardId==='マイン'&&x.owner===v.viewer&&x.target?.k===k))e.classList.add('mineCell','ownMine');if(v.enchantments.some(x=>x.target?.k===k))e.classList.add('cellEnchanted');board.append(e);
   }
   const hand=$('hand'),handScroll=hand.scrollLeft;hand.replaceChildren();for(const card of v.ownHand){const d=D[card.cardId],e=button('',()=>pickCard(card),!enabled||!!v.choice);e.className='card'+(d.type==='spell'?' spell':d.type==='enchant'?' enchant':'')+(selected?.id===card.instanceId?' selected':'');e.dataset.card=card.cardId;e.dataset.instance=card.instanceId;e.innerHTML=N.cardHTML(card.cardId,d,{spell:d.type==='spell',enchant:d.type==='enchant',text:d.description});hand.append(e);}
@@ -177,7 +178,13 @@
   $('matchStatus').textContent=['match-recovering','resyncing'].includes(current.status)?$('recovery').textContent:current.aborted?'復帰期限到達・勝敗なし中止':v.surrenderPending?'投了要求を受け付けました。安全な処理境界で結果を確定します。':'';
   const end=v.options.find(o=>o.action.type==='end_turn'),surrender=v.options.find(o=>o.action.type==='surrender');$('endTurn').disabled=!enabled||!end;$('endTurn').onclick=()=>choose(end);$('onlineSurrender').disabled=!enabled||!surrender||v.surrenderPending;$('onlineSurrender').onclick=()=>{$('surrenderDialog').showModal();$('continueMatch').focus();};$('continueMatch').onclick=()=>$('surrenderDialog').close();$('confirmSurrender').onclick=()=>{$('surrenderDialog').close();choose(surrender);};
   $('overlay').classList.toggle('show',v.gameOver||!!current.aborted);$('resultTitle').hidden=!v.gameOver&&!current.aborted;$('result').textContent=v.gameOver?(v.outcome.draw?'引き分け':v.winner===v.viewer?'勝利':'敗北')+' / '+v.outcome.reason:v.surrenderPending?'投了要求を受け付けました。安全な処理境界で結果を確定します。':'';if(current.aborted&&!v.gameOver)$('result').textContent='勝敗なしで中止（復帰期限到達）。この端末で未受信の相手の確定結果は確認できません。';if((v.gameOver||current.aborted)&&$('surrenderDialog').open)$('surrenderDialog').close();
-  renderInfo();drawPieces();if(priorState?.status==='connected'&&priorState.inFlight&&current.status==='connected'&&!current.inFlight&&current.lastCode&&current.lastCode!=='APPLIED'&&priorView?.revision===v.revision)N.setNotice('操作を確定できませんでした：'+current.lastCode,detailScope());renderedRevision=v.revision;renderGeneration++;$('board').dataset.renderedRevision=String(v.revision);
+  renderInfo();drawPieces();
+  const preview=enabled&&!waiting&&!v.choice&&!v.surrenderPending&&selected?.preview&&mode==='combat';
+  N.showEnemyRange(preview?N.enemyRange(C,B2Runtime.refreshRights,D,{
+   board:v.board,viewer:v.viewer,activeSide:v.activeSide,from:selected.cell,
+   enchantments:v.enchantments,abilityControls:v.abilityControls,mana:other.mana,maxMana:other.maxMana
+  }):null);
+  if(priorState?.status==='connected'&&priorState.inFlight&&current.status==='connected'&&!current.inFlight&&current.lastCode&&current.lastCode!=='APPLIED'&&priorView?.revision===v.revision)N.setNotice('操作を確定できませんでした：'+current.lastCode,detailScope());renderedRevision=v.revision;renderGeneration++;$('board').dataset.renderedRevision=String(v.revision);
  }
  $('infoContent').addEventListener('click',e=>{const b=e.target.closest('[data-effect-detail]');if(b){selected={kind:'effect-detail',id:b.dataset.effectDetail};$('infoContent').scrollTop=0;render(state);}if(e.target.closest('[data-effects-back]')){selected={kind:'effects'};$('infoContent').scrollTop=0;render(state);}});
  const hitEffects=new Map();let hitSequence=0,hitCleanup=null,presentationBefore=null,presentedRevision=-1;
