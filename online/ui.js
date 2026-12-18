@@ -95,8 +95,8 @@
     if(selecting&&selection){
      if(!N.enchantmentAbility(id))line(selection.guide);
      else if(target){
-      const selected=N.abilityEffectOptions(abilities.filter(o=>o.action.abilityId===id&&target(o.action)).map(o=>o.action),v.enchantments,v.board,v.viewer);
-      if(selected[0])line(selected[0].label+'：色の付いた移動先を選んでください。');
+      const picked=N.abilityEffectOptions(abilities.filter(o=>o.action.abilityId===id).map(o=>o.action),v.enchantments,v.board,v.viewer).find(o=>target(o.action));
+      if(picked)line(picked.label+'：色の付いた移動先を選んでください。');
      }else{
       line(selection.guide);
       const options=abilities.filter(o=>o.action.abilityId===id);
@@ -124,7 +124,7 @@
    const awakened=v.enchantments.some(e=>e.cardId==='王の覚醒'&&e.target?.side===selected.side&&e.remainingTurns>0);if(awakened){line(`王の攻撃：${v.kingAction[selected.side]?.awaken_attack||0}/1回（攻撃力5）`);if(v.kingAction[selected.side]?.awaken_attack)line('このターンは攻撃済み');}if(own&&v.options.some(o=>o.action.abilityId==='awaken_attack')){const b=button(mode==='ability'?'王の攻撃を解除':'攻撃',()=>{mode=mode==='ability'?'combat':'ability';render(state);},!usable());b.id='useAbility';b.className='useCardButton';actions.append(b);}}
   else if(selected?.kind==='effects'){info.innerHTML=N.globalEffectsHTML(v.enchantments.filter(e=>e.target?.kind==='global'));}
   else if(selected?.kind==='effect-detail'){const e=v.enchantments.find(e=>String(e.instanceId)===String(selected.id)&&e.target?.kind==='global');info.innerHTML=N.globalDetailHTML(e,D[e?.cardId],D[e?.cardId]?.description);}
-  else if(selected?.kind==='cell'){title((Math.floor(selected.cell/5)+1)+'行 '+(selected.cell%5+1)+'列');if(!v.enchantments.some(e=>e.target?.k===selected.cell))line('確認できるエンチャントはありません。');for(const e of v.enchantments.filter(e=>e.target?.k===selected.cell)){line(e.cardId+' 残り'+e.remainingTurns+'ターン');description(e.cardId);}}
+  else if(selected?.kind==='cell'){title(N.boardPosition(selected.cell,v.viewer));if(!v.enchantments.some(e=>e.target?.k===selected.cell))line('確認できるエンチャントはありません。');for(const e of v.enchantments.filter(e=>e.target?.k===selected.cell)){line(e.cardId+' 残り'+e.remainingTurns+'ターン');description(e.cardId);}}
 
   for(const o of options()){const a=o.action;
    if(target&&selected?.cardId==='解呪')addChoice(actions,o,effectName(a));
@@ -190,7 +190,7 @@
   for(const e of document.querySelectorAll('[data-grave]'))e.onclick=()=>N.openGraveyard(e.dataset.grave==='own'?v.viewer:enemy);
   N.refreshReader();
   $('showEffects').onclick=()=>{clear();selected={kind:'effects'};render(state);};
-  const opts=options(),board=$('board'),combat=enabled&&selected?.kind==='piece'&&mode==='combat'&&v.board[selected.cell]?.side===v.viewer?C.queryCombat(v,selected.cell,v.activeSide,D):null;board.replaceChildren();for(let i=0;i<25;i++){const k=v.viewer==='p'?i:24-i,p=v.board[k],e=button('',()=>cell(k),!enabled);e.className='cell';e.dataset.cell=k;e.setAttribute('aria-label',(Math.floor(k/5)+1)+'行'+(k%5+1)+'列'+(p?' '+p.type+' HP '+p.hp+' ATK '+v.power[k]:''));e.setAttribute('aria-disabled',String(!enabled));
+  const opts=options(),board=$('board'),combat=enabled&&selected?.kind==='piece'&&mode==='combat'&&v.board[selected.cell]?.side===v.viewer?C.queryCombat(v,selected.cell,v.activeSide,D):null;board.replaceChildren();for(let i=0;i<25;i++){const k=v.viewer==='p'?i:24-i,p=v.board[k],e=button('',()=>cell(k),!enabled);e.className='cell';e.dataset.cell=k;e.setAttribute('aria-label',N.boardPosition(k,v.viewer)+(p?' '+p.type+' HP '+p.hp+' ATK '+v.power[k]:''));e.setAttribute('aria-disabled',String(!enabled));
    if(selected?.kind==='piece'&&selected.cell===k&&p?.side===v.viewer)e.classList.add('selected');const at=enabled?opts.filter(o=>atCell(o.action,k,v)):[],move=at.some(o=>o.action.type==='move'),attack=at.some(o=>['attack_creature','activate_ability'].includes(o.action.type));if(at.length)e.classList.add('legal');const previewMove=!!combat?.moves.includes(k),previewAttack=!!combat?.attackRange.includes(k);if(previewMove||previewAttack)e.classList.add(previewMove&&previewAttack?'bothTarget':previewMove?'moveTarget':'attackTarget');else if(at.length)e.classList.add(move&&attack?'bothTarget':move?'moveTarget':attack?'attackTarget':at.some(o=>['summon','chooseTokenCell','chooseGuardian'].includes(o.action.type))?'summonTarget':'spellTarget');
    if(combat?.targets.includes(k)){const forecast=C.forecastAttack(v,selected.cell,k,D);if(forecast)e.title='通常攻撃 ATK '+forecast.attack+' / 肩代わり前 '+forecast.damage;}
    if(v.enchantments.some(x=>x.cardId==='マイン'&&x.owner===v.viewer&&x.target?.k===k))e.classList.add('mineCell','ownMine');if(v.enchantments.some(x=>x.target?.k===k))e.classList.add('cellEnchanted');board.append(e);

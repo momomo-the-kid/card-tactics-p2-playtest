@@ -66,15 +66,17 @@ function creaturePairGuide(rule,second){
  return prompt+'カード再タップで取消（未消費）。';
 }
 function enchantmentAbility(id){return id==='weave_enchantment'||id==='remove_enchantment';}
+function boardPosition(k,viewer){
+ const cell=viewer==='c'?24-k:k;
+ return (Math.floor(cell/5)+1)+'行'+(cell%5+1)+'列';
+}
 function abilityEffectOptions(actions,effects,board,viewer){
  const available=new Set(actions.map(a=>a.effectId));
  return [...available].flatMap(id=>{
   const effect=effects.find(e=>String(e.instanceId)===id),action=actions.find(a=>a.effectId===id);
   if(!effect)return [];
   const name=dispelEffectLabel(effect);
-  const cell=action.target.kind==='cell'?action.target.k:action.target.kind==='creature'
-   ?board.findIndex(p=>p?.sourceInstanceId===action.target.instanceId):-1;
-  const location=cell>=0?'・'+(Math.floor(cell/5)+1)+'行'+(cell%5+1)+'列':'';
+  const location='・'+boardPosition(action.target.k,viewer);
   const owner=effect.owner===viewer?'自軍':'敵軍';
   const duplicate=effects.filter(e=>available.has(String(e.instanceId))&&e.cardId===effect.cardId&&e.owner===effect.owner&&
    e.target?.kind===effect.target?.kind&&e.target?.k===effect.target?.k&&e.target?.instanceId===effect.target?.instanceId&&
@@ -85,7 +87,7 @@ function abilityEffectOptions(actions,effects,board,viewer){
 }
 function paidAbilitySelection(id){
  if(id==='ally_swap')return {cost:1,use:'位置を入れ替える（1マナ）',cancel:'対象選択を取消',guide:'色の付いた隣接味方を選んでください。',unavailable:'入れ替え可能な味方がいません。'};
- if(id==='weave_enchantment')return {cost:1,use:'結界を移動（1マナ）',cancel:'対象選択を取消',guide:'移動する公開エンチャントを1枚選んでください。',unavailable:'移動できる公開エンチャントがありません。'};
+ if(id==='weave_enchantment')return {cost:1,use:'結界を移動（1マナ）',cancel:'対象選択を取消',guide:'移動する公開マスエンチャントを1枚選んでください。',unavailable:'移動できる公開マスエンチャントがありません。'};
  if(id==='remove_enchantment')return {cost:1,use:'マスの結界を解除（1マナ）',cancel:'対象選択を取消',guide:'解除する公開マスエンチャントを1枚選んでください。',unavailable:'解除できる公開マスエンチャントがありません。'};
  if(id==='generate_golem')return {cost:4,use:'土ゴーレムを生成（4マナ）',cancel:'生成先の選択を取消',guide:'上下左右の色の付いた空きマスを選んでください。',unavailable:'現在、生成できません。行動制約と上下左右の空きマスを確認してください。'};
  if(id==='wind_push')return {cost:3,use:'風を使う（3マナ）',cancel:'対象選択を取消',guide:'色の付いたクリーチャーを選んでください。',unavailable:'現在、風を使用できる対象がありません。'};
@@ -376,7 +378,7 @@ function describeBattleAction(events,{viewer,activeSide,before,after,turn,defini
   if(drawCount)add(label(drawSide)+'が'+drawCount+'枚ドロー');
   drawCount=0;
  }
- const position=k=>Math.floor((viewer==='p'?k:24-k)/5)+1+'行'+((viewer==='p'?k:24-k)%5+1)+'列';
+ const position=k=>boardPosition(k,viewer);
  const targetName=(target,pieces)=>target?.kind==='king'?king(target.side)
   :target?.kind==='creature'?unit(find(pieces,target.instanceId))
   :target?.kind==='cell'?position(target.k):target?.kind==='global'?'盤面全体':'';
@@ -1669,7 +1671,7 @@ function moraleHTML(history,side){
  return history?rewardLine('士気高揚',history.manaClaimed[side]):'';
 }
  function creatureInfoHTML({piece:p,advanceRewards,viewer,definition:d,power:current,display,range,abilityHTML='',description='',berserkDescription='基本攻撃力1.5倍（端数切り上げ）、移動・攻撃は前方1マスのみ。',cellEffects=[]}){
-  return `<div class="infoName creatureInfoName">${escape(p.type)}</div><div class="creatureBasics">`+infoLine(`${p.side===viewer?'自軍':'敵軍'} / コスト ${p.generatedToken||d.token?'—':d.cost??'—'}`)+infoLine(`HP ${p.hp} / ${d.hp}　ATK ${current.total}（基本 ${current.base}${current.dancer?` / 踊り子 +${current.dancer}`:''}${current.pack?` / 味方 +${current.pack}`:''}${current.commander?` / 戦術指揮官 +${current.commander}`:''}${current.growth?` / 蓄積 ${current.growth>0?'+':''}${current.growth}`:''}）`)+infoLine(`${display.move.label} / ${display.attack.label}`)+breakthroughHTML(advanceRewards,p)+range+'</div>'+(p.paralyzed?infoLine('衰弱：次の自軍ターン開始時に移動権・攻撃権が回復しません。'):'')+(p.poisonTurns>0?infoLine(`毒：残り${p.poisonTurns}ターン。自軍ターン開始時に1点のダメージ。`):'')+(p.vanguardGuard?infoLine('鉄牙の先駆兵：次に受ける敵の通常攻撃を2点軽減。次の自軍ターン開始まで。'):'')+(p.bloodOathBoost?infoLine('血盟の闘士：ATK＋3。このターン終了まで。'):'')+abilityHTML+(description?`<div class="infoEffect">${escape(description)}</div>`:'')+(p.berserk>0?`<div class="infoEffect">バーサーク：残り${p.berserk}ターン<br>${escape(berserkDescription)}</div>`:'')+(current.battle?`<div class="infoEffect">決戦：${current.battleTurns.map(t=>t+'T').join('・')} / ATK +${current.battle}</div>`:'')+cellEffects.map(e=>`<div class="infoEffect">このマス：${escape(e.cardId)} 残り${e.remainingTurns}ターン<br>${escape(e.description||'')}</div>`).join('');
+  return `<div class="infoName creatureInfoName">${escape(p.type)}</div><div class="creatureBasics">`+infoLine(`${p.side===viewer?'自軍':'敵軍'} / コスト ${p.generatedToken||d.token?'—':d.cost??'—'}`)+infoLine(`HP ${p.hp} / ${d.hp}　ATK ${current.total}（基本 ${current.base}${p.baseAtkLoss?` / ベンケイ −${p.baseAtkLoss}適用済み`:''}${current.dancer?` / 踊り子 +${current.dancer}`:''}${current.pack?` / 味方 +${current.pack}`:''}${current.commander?` / 戦術指揮官 +${current.commander}`:''}${current.growth?` / 蓄積 ${current.growth>0?'+':''}${current.growth}`:''}）`)+infoLine(`${display.move.label} / ${display.attack.label}`)+breakthroughHTML(advanceRewards,p)+range+'</div>'+(p.paralyzed?infoLine('衰弱：次の自軍ターン開始時に移動権・攻撃権が回復しません。'):'')+(p.poisonTurns>0?infoLine(`毒：残り${p.poisonTurns}ターン。自軍ターン開始時に1点のダメージ。`):'')+(p.vanguardGuard?infoLine('鉄牙の先駆兵：次に受ける敵の通常攻撃を2点軽減。次の自軍ターン開始まで。'):'')+(p.bloodOathBoost?infoLine('血盟の闘士：ATK＋3。このターン終了まで。'):'')+abilityHTML+(description?`<div class="infoEffect">${escape(description)}</div>`:'')+(p.berserk>0?`<div class="infoEffect">バーサーク：残り${p.berserk}ターン<br>${escape(berserkDescription)}</div>`:'')+(current.battle?`<div class="infoEffect">決戦：${current.battleTurns.map(t=>t+'T').join('・')} / ATK +${current.battle}</div>`:'')+cellEffects.map(e=>`<div class="infoEffect">このマス：${escape(e.cardId)} 残り${e.remainingTurns}ターン<br>${escape(e.description||'')}</div>`).join('');
  }
 // Keep explicit references for legacy ability IDs. Never infer links from prose.
 function relatedHTML(d,definitions) {
@@ -1784,5 +1786,5 @@ function graveyardHTML(cards,label){
  function globalDetailHTML(card,definition,description){return card?`<div class="infoName">${escape(card.cardId)}</div>`+infoLine(`全体エンチャント / コスト ${definition?.cost??'-'}`)+(card.remainingTurns!=null?infoLine(`残り ${card.remainingTurns}ターン`):'')+`<div class="infoEffect">${escape(description||'')}</div><button type="button" class="useCardButton" data-effects-back>一覧に戻る</button>`:`<div class="infoName">全体エンチャント</div>`+infoLine('このエンチャントの効果は終了しました。');}
  function bindInfoScroll(){const panel=$('infoContent'),up=$('infoScrollUp'),down=$('infoScrollDown');if(!panel||!up||!down)return ()=>{};const update=()=>{const r=panel.getBoundingClientRect(),can=panel.scrollHeight>panel.clientHeight+3;for(const [el,on,y]of [[up,can&&panel.scrollTop>3,r.top+4],[down,can&&panel.scrollTop+panel.clientHeight<panel.scrollHeight-3,r.bottom-20]]){el.classList.toggle('show',on);el.style.left=(r.left+r.width/2-8)+'px';el.style.top=y+'px';}};panel.addEventListener('scroll',update,{passive:true});window.addEventListener('resize',update);if(typeof ResizeObserver!=='undefined')new ResizeObserver(update).observe(panel);return update;}
  function hitBurst(element,{id,remaining=710}={}){if(!element||matchMedia('(prefers-reduced-motion: reduce)').matches)return;element.querySelectorAll('.sharedHitBurst').forEach(n=>n.remove());const burst=document.createElement('span');burst.className='sharedHitBurst';burst.textContent='✴️';burst.dataset.hitFx=String(id);burst.style.animationDuration=Math.max(80,remaining)+'ms';element.append(burst);return burst;}
-globalThis.NormalGameUI=Object.freeze({enemyRange,showEnemyRange,renderBaseCard,bindReader,openGraveyard,closeReader,refreshReader,setNotice,renderDetailStatus,cardUseReason,mandatoryPrompt,dispelEffectLabel,creaturePairGuide,paidAbilityReason,paidAbilitySelection,enchantmentAbility,abilityEffectOptions,silenceReason,startPlayPresentation,presentBattleAction,syncBattleChoice,presentAdvanceRewards,attackImpacts,presentHpNumbers,clearAttackDamage,presentBattleOutcome,clearBattleOutcome,battleLogNotice,restoreLatestAction,tutorialSelectors,refreshTutorialGeometry,presentTutorial,clear(){battleChoiceContext=null;closeReader();globalThis.CardResourceUI?.clear();current=null;detailContext=null;detailNotice=null;statusPhase.clear();clearAttackDamage();clearBattleOutcome();clearOpponentCards();cancelTurnPresentation();SummonPresentation.clear();},renderPieces,creatureDisplay,ACTION_SVG,positionRoyalPedestals,landscapeRoyalResourceGroup,cardHTML,rangeDiagram,rangePair,requestCreatureAsset,renderCreatureDetailImage,createVisualSettings,renderTurn,bindHandScroll,attackStatus,creatureInfoHTML,moraleHTML,graveyardHTML,globalEffectsHTML,globalDetailHTML,bindInfoScroll,hitBurst,showOpening,showTurn,turnPresentationBusy,cancelTurnPresentation,clearOpponentCards});
+globalThis.NormalGameUI=Object.freeze({enemyRange,showEnemyRange,renderBaseCard,bindReader,openGraveyard,closeReader,refreshReader,setNotice,renderDetailStatus,cardUseReason,mandatoryPrompt,dispelEffectLabel,creaturePairGuide,paidAbilityReason,paidAbilitySelection,enchantmentAbility,abilityEffectOptions,boardPosition,silenceReason,startPlayPresentation,presentBattleAction,syncBattleChoice,presentAdvanceRewards,attackImpacts,presentHpNumbers,clearAttackDamage,presentBattleOutcome,clearBattleOutcome,battleLogNotice,restoreLatestAction,tutorialSelectors,refreshTutorialGeometry,presentTutorial,clear(){battleChoiceContext=null;closeReader();globalThis.CardResourceUI?.clear();current=null;detailContext=null;detailNotice=null;statusPhase.clear();clearAttackDamage();clearBattleOutcome();clearOpponentCards();cancelTurnPresentation();SummonPresentation.clear();},renderPieces,creatureDisplay,ACTION_SVG,positionRoyalPedestals,landscapeRoyalResourceGroup,cardHTML,rangeDiagram,rangePair,requestCreatureAsset,renderCreatureDetailImage,createVisualSettings,renderTurn,bindHandScroll,attackStatus,creatureInfoHTML,moraleHTML,graveyardHTML,globalEffectsHTML,globalDetailHTML,bindInfoScroll,hitBurst,showOpening,showTurn,turnPresentationBusy,cancelTurnPresentation,clearOpponentCards});
 })();
