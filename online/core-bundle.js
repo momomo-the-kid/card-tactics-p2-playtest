@@ -69,7 +69,7 @@ function projectEvents(events,viewer){
   }
   if(e.type==='advance:rewarded'){out.push({type:e.type,side:e.side,kind:e.kind,instanceId:e.instanceId,cell:e.cell,capped:e.capped});continue;}
   if(e.type==='card:played'){out.push({type:e.type,side:e.side,cardId:e.cardId});continue;}
-  if(e.type==='creature:summoned'&&!e.token){out.push({type:e.type,side:e.side,cell:e.cell,cardId:e.cardId});continue;}
+  if(['creature:vanished','creature:returned','creature:exiled'].includes(e.type)||e.type==='creature:summoned'&&!e.token){out.push({type:e.type,side:e.side,cell:e.cell,cardId:e.cardId});continue;}
   if(e.type==='dispel:resolved'){out.push({type:e.type,side:e.side,removed:e.removed,...(e.weakened?{weakened:true}:{})});continue;}
   if(e.type==='damage:guarded'){out.push({type:e.type,cell:e.cell,guardian:e.guardian,amount:e.amount});continue;}
   if(e.type==='creature:weakened'){out.push({type:e.type,creature:e.creature});continue;}
@@ -282,7 +282,7 @@ module.exports={normalizeHand,assertUniqueHandIds,visibleHand,revealCards,forget
 'use strict';
 
 const colors = Object.freeze(['red', 'blue', 'neutral']);
-const neutral = Object.freeze(['歩兵', '銀級兵', '金級兵', '槍兵', '前線兵', '解体工兵']);
+const neutral = Object.freeze(['歩兵', '銀級兵', '金級兵', '槍兵', '前線兵', '解体工兵', '封門の番人']);
 const red = Object.freeze([
   '盗賊', 'ディアブロ', 'オルトロス', '守備兵', 'ゴーレム使い', '土ゴーレム', 'バジリスク', '憤怒の悪鬼',
   'サラマンダー', '戦狼', '遊撃騎兵', 'チュパカブラ', '崩れゆく巨像', '歴戦の傭兵', '剣聖',
@@ -290,7 +290,7 @@ const red = Object.freeze([
   'ベンケイ', 'ゴブリン', '狂信者', '熟練の狩人', 'ティタノボア',
   'ファイヤーボルト', '圧殺', '裏切り', 'バーサーク', 'マイン', '決戦', 'クロスフレイム',
   '強制的呪術', 'ポイズンミスト', 'コンプレッションブラスト',
-  '鉄牙の先駆兵', '血盟の闘士', '葬火術師', '毒火の調合', '双牙兵'
+  '鉄牙の先駆兵', '血盟の闘士', '葬火術師', '毒火の調合', '双牙兵', '軍勢を率いる者、ミカエル', '死の抱擁', '天罰'
 ]);
 const blue = Object.freeze([
   'チャリオット', 'アーチャー', '踊り子', '隠密', 'ソーサラー', 'ポーン', '天狗', 'ヒーラー', '覇王の参謀',
@@ -298,7 +298,7 @@ const blue = Object.freeze([
   '影武者', '軽歩兵', '戦術指揮官', '風使い', '九尾の狐', 'オオミカミ',
   '転移魔法', '解呪', 'ホープ', 'マナ', '防御結界', '封魔', '王の覚醒', '突風', '竜巻',
   'スワップスペル', '恩寵の光', '風精霊の加護', 'エネルヴェイト', 'ヒール', '絶対領域',
-  '交代の衛士', '結界の織り手', '再起の騎士', '静寂の番人'
+  '交代の衛士', '結界の織り手', '再起の騎士', '静寂の番人', '幻想の召喚', '次元の瞬き', '現世への回帰'
 ]);
 const byId = new Map([['red', red], ['blue', blue], ['neutral', neutral]]
   .flatMap(([color, ids]) => ids.map(id => [id, color])));
@@ -348,7 +348,7 @@ function refresh(player) {
 function requirement(cardId, def) {
   const color = colorOf(cardId);
   return {color, cost: def.cost,
-    required: def.cost > 0 && color !== 'neutral' ? Math.min(def.cost, def.atk >= 7 ? 2 : 1) : 0};
+    required: def.cost > 0 && color !== 'neutral' ? def.requiredMana ?? Math.min(def.cost, def.atk >= 7 ? 2 : 1) : 0};
 }
 
 function options(player, cost, {color, required = 0} = {}, priority = ['neutral', 'blue', 'red']) {
@@ -733,7 +733,7 @@ function ensureInstances(state){
  state.server??={};let counter=state.server.nextCardSerial;
  if(counter===undefined)counter=1;
  if(!Number.isSafeInteger(counter)||counter<1)throw new TypeError('Invalid nextCardSerial');
- const used=new Set([...state.board.filter(Boolean).map(p=>p.sourceInstanceId),...state.enchantments.map(e=>e.instanceId),...SIDES.flatMap(side=>(state.players[side].attributeMana?.cards||[]).map(c=>c.instanceId))].filter(x=>x!==undefined).map(String));for(const {card} of inventory(state))if(typeof card==='object'&&card!==null){
+ const used=new Set([...state.board.filter(Boolean).flatMap(p=>[p.sourceInstanceId,p.physicalInstanceId]),...state.enchantments.map(e=>e.instanceId),...SIDES.flatMap(side=>(state.players[side].attributeMana?.cards||[]).map(c=>c.instanceId))].filter(x=>x!==undefined).map(String));for(const {card} of inventory(state))if(typeof card==='object'&&card!==null){
   if(typeof card.instanceId!=='string'||!card.instanceId||typeof card.cardId!=='string'||!card.cardId)throw new TypeError('Invalid card instance');
   if(used.has(card.instanceId))throw new Error('Duplicate instanceId');used.add(card.instanceId);
  }else if(typeof card!=='string'||!card)throw new TypeError('Invalid legacy card');
@@ -783,7 +783,7 @@ function defeatCreature(state,cell,definitions){
   if(typeof piece.sourceInstanceId!=='string'||!piece.sourceInstanceId)throw new TypeError('Missing sourceInstanceId');
   const existing=inventory(next).some(x=>x.card.instanceId===piece.sourceInstanceId);
   if(existing)throw new Error('Duplicate card instance across zones');
-  location(next,owner,'graveyard').push({instanceId:piece.sourceInstanceId,cardId:piece.type});
+  location(next,owner,'graveyard').push({instanceId:piece.physicalInstanceId??piece.sourceInstanceId,cardId:piece.type});
  }
  next.board[cell]=null;
  for(const key of Object.keys(state))delete state[key];Object.assign(state,next);
@@ -800,7 +800,8 @@ module.exports={ensureInstances,transferCard,summonFromHand,defeatCreature,drawC
 'use strict';
 // Count real locations once, not metadata aliases or enchantment target references.
 function assertUnique(state){const seen=new Map();function add(id,where){if(id==null)return;const key=String(id);if(seen.has(key))throw Error('DUPLICATE_PHYSICAL_ID: '+key+' '+seen.get(key)+' '+where);seen.set(key,where);}
- for(const [cell,p]of state.board.entries())if(p)add(p.sourceInstanceId,'board:'+cell);
+ for(const [cell,p]of state.board.entries())if(p){add(p.sourceInstanceId,'board:'+cell);add(p.physicalInstanceId,'returned:'+cell);}
+ for(const card of state.server?.exile||[])add(card.instanceId,'exile');
  for(const [i,e]of (state.enchantments||[]).entries())add(e.instanceId,'enchantment:'+i);
  for(const side of ['p','c']){for(const zone of ['hand','deck'])for(const [i,card]of (state.private?.[side]?.[zone]||[]).entries())if(typeof card==='object')add(card.instanceId,side+':'+zone+':'+i);for(const zone of ['graveyard','attributeMana']){const cards=zone==='graveyard'?state.players?.[side]?.graveyard:state.players?.[side]?.attributeMana?.cards;for(const [i,card] of (cards||[]).entries())if(typeof card==='object')add(card.instanceId,side+':'+zone+':'+i);}}
  return true;
@@ -956,7 +957,7 @@ function changeController(piece,next){
 }
 function transform(piece,fromDef,toDef,to){
  const before=copy(piece),damage=Math.max(0,fromDef.hp-piece.hp);
- piece.type=to;piece.atk=toDef.atk;piece.hp=toDef.hp-damage;
+ piece.originalCardId??=piece.type;piece.type=to;piece.atk=toDef.atk;piece.hp=toDef.hp-damage;
  if(piece.baseAtkLoss)piece.baseAtkLoss=Math.min(piece.baseAtkLoss,toDef.atk);
  return {type:'creature:promoted',before,after:copy(piece),from:before.type,to,triggerController:before.side,lethal:piece.hp<=0};
 }
@@ -1145,10 +1146,9 @@ function runEffectUnit(state,descriptor,context,defs){
      else throw Error('INVALID_DAMAGE_TARGET');
     }else if(op.kind==='consumePoison'){
      const cell=state.board.findIndex(p=>p?.sourceInstanceId===t.instanceId),piece=state.board[cell];
-     const amount=Math.min(op.maximum,piece?.poisonTurns??0);
+     const amount=piece?.poisonTurns??0;
      if(amount>0){
-      piece.poisonTurns-=amount;
-      if(piece.poisonTurns===0)require('./creature-status.cjs').clearPoison(piece);
+      require('./creature-status.cjs').clearPoison(piece);
       const hit=require('./damage-engine.cjs').damageCreature(state,cell,amount,defs);
       ctx.events.push(...hit.events);
       require('./effect-events.cjs').dispatchGroup(state,hit.events,defs,ctx.events);
@@ -1552,11 +1552,19 @@ module.exports={onNormalMove,collect,resolve,endTurn,handles:id=>id==='rally_mov
 const A5=require('./a5-rules.js'),A3=require('./a3-rules.js');
 const {triggerMine}=require('./damage-engine.cjs');
 function entryJobs(state,cell,defs,summon){
- const p=state.board[cell],abilities=require('./effective-rules.js').abilities(p,defs,state);
+ const p=state.board[cell],rules=require('./effective-rules.js');
+ // Snapshot suppression only when collecting arrivals. Mines and movement jobs are independent.
+ const sealed=summon&&state.board.some(q=>q&&defs[q.type]?.abilities?.includes('seal_entry')&&rules.enabled(state,q,'seal_entry','continuous'));
+ const abilities=sealed?[]:rules.abilities(p,defs,state);
  const jobs=A5.entryJobs(p,cell,A3.mines(state.enchantments,cell,state.activeSide),state.activeSide,summon)
   .filter(j=>j.kind==='mine'||abilities.includes(j.kind==='promotion'?'promote_assassin':'guard_barricade'));
  if(summon&&abilities.includes('summon_exhaust'))
   jobs.push({kind:'summon_exhaust',controller:p.side,sequence:jobs.length});
+ if(summon&&abilities.includes('summon_row')){
+  const start=p.side==='p'?20:0;
+  const cells=Array.from({length:5},(_,i)=>start+i).filter(k=>A3.canPlace(state.board,state.enchantments,k));
+  jobs.push({kind:'summon_row',cells,tokenId:defs[p.type].generatedCreature,controller:p.side,sequence:jobs.length});
+ }
  if(summon&&abilities.includes('summon_token'))
   jobs.push({kind:'guard',tokenId:defs[p.type].generatedCreature,controller:p.side,sequence:jobs.length});
  if(summon&&abilities.includes('summon_random_damage'))
@@ -1581,6 +1589,10 @@ function beginMany(state,cells,defs,events,arrivalCells=cells){
  if(!sorted.length)return;
  state.server.pendingEntry={cell:sorted[0].cell,instanceId:sorted[0].entryInstanceId,jobs:sorted};resume(state,defs,events);
 }
+function prependArrivals(state,cells,defs){
+ const jobs=cells.flatMap(cell=>entryJobs(state,cell,defs,true));
+ state.server.pendingEntry.jobs.unshift(...require('./a1-rules.js').sortTriggers(jobs,state.activeSide));
+}
 function resume(state,defs,events){
  const q=state.server.pendingEntry;if(!q)return;
  while(q.jobs.length&&!state.server.gameOver){
@@ -1589,6 +1601,12 @@ function resume(state,defs,events){
   if(job.kind==='advance_reward'){
    require('./advance-rewards.cjs').resolve(state,job,defs,events);
    if(state.server.pendingChoice)return;
+   continue;
+  }
+  if(job.kind==='summon_row'){
+   const cells=job.cells;
+   for(const k of cells)require('./summon-triggers.cjs').generateToken(state,job.controller,k,job.tokenId,defs,events);
+   prependArrivals(state,cells,defs);
    continue;
   }
   if(job.kind==='guard'){
@@ -1617,6 +1635,7 @@ function resume(state,defs,events){
    if(candidates.length){
     const target=candidates[Math.floor(A3.random(state.server)*candidates.length)];
     require('./a1-port.cjs').makePort(state,defs,events).damageCreature(target,job.amount);
+    state.server.pendingEntry=q;
     events.push({type:'ability:resolved',ability:job.kind,side:job.controller,instanceId:q.instanceId,cell:target});
    }
    continue;
@@ -1635,13 +1654,12 @@ function resume(state,defs,events){
  }
  delete state.server.pendingEntry;
 }
-module.exports={begin,beginMany,resume};
+module.exports={begin,beginMany,resume,prependArrivals};
 
 },
 "./summon-triggers.cjs":function(module,exports,require){
 'use strict';
-/** Existing HTML ordering: creature:summoned -> enterSquare (mine) -> resolveSummonAbilities. */
-const {triggerMine}=require('./damage-engine.cjs');
+// All battlefield arrivals share the same trigger and mine queue.
 const {canPlace}=require('./a3-rules.js');
 const {hasRights}=require('./a5-rules.js');
 function tokenChoices(state,origin){
@@ -1658,7 +1676,7 @@ function resolveTokenChoice(state,side,cell,definitions){
  delete state.server.pendingSummon;
  const events=[];
  generateToken(state,side,cell,tokenId,definitions,events);
- events.push(...triggerMine(state,cell,definitions).events);
+ require('./a5-entry.cjs').prependArrivals(state,[cell],definitions);
  require('./a5-entry.cjs').resume(state,definitions,events);
  return {ok:true,events};
 }
@@ -1795,6 +1813,11 @@ function cardValid(s,a,defs){
  if(d.type!=='spell')return false;
  const i=creature(s,t),king=t?.kind==='king'&&side(t.side);
  if(d.creaturePair)return require('./swap-spell.cjs').valid(s,a,d.creaturePair);
+ if(d.targetKind==='hand-summon'){
+  const chosen=t?.kind==='hand'&&s.private[a.side].hand.find(c=>c.instanceId===t.instanceId);
+  return !!chosen&&summonValid(s,a,defs[chosen.cardId]);
+ }
+ if(d.targetKind==='global')return t?.kind==='global';
  if(d.targetKind==='cell')return t?.kind==='cell'&&cell(t.k);
  if(d.targetKind==='creature')return i>=0;
  switch(a.cardId){
@@ -1821,6 +1844,10 @@ function queryCard(s,actor,selection,defs,runtime,options={}){
  if(!options.preview&&(blocked(s,actor,runtime)||!M.cardPayment(s.players[actor],selection,d)||d.type==='spell'&&sealed(s,actor)))return empty;
  const base={side:actor,cardId:card.cardId,instanceId:card.instanceId,type:d.type==='creature'?'summon':d.type==='enchant'?'play_enchant':'play_spell'};
  if(d.type==='creature')return {stage:'target',choices:Array.from({length:25},(_,to)=>({...base,to})).filter(a=>cardValid(s,a,defs))};
+ if(d.targetKind==='hand-summon'){
+  const choices=hand.flatMap(c=>Array.from({length:5},(_,i)=>({...base,target:{kind:'hand',instanceId:c.instanceId},to:(actor==='p'?20:0)+i})).filter(a=>summonValid(s,a,defs[c.cardId])));
+  return {stage:'target',choices};
+ }
  if(selection.cardId==='マナ')return {stage:'none',choices:[base]};
  if(d.creaturePair)return require('./swap-spell.cjs').query(s,selection,base,d.creaturePair);
  if(selection.cardId==='転移魔法'){
@@ -1911,11 +1938,110 @@ function exchange(s,first,second,defs,events,cause){
 function destroyPair(s,a,defs,events){
  if(!valid(s,a,'opposed'))throw Error('INVALID_TARGET');
  const cells=[index(s,a.target.instanceId),index(s,a.sourceInstanceId)];
- const deaths=require('./damage-engine.cjs').destroyCreatures(s,cells,defs);
+ require('./battlefield.cjs').destroy(s,cells,defs,events);
+}
+module.exports={valid,query,resolve,exchange,destroyPair};
+
+},
+"./battlefield.cjs":function(module,exports,require){
+'use strict';
+const {summonFromHand}=require('./card-zones.cjs');
+const {resolveSummonTriggers}=require('./summon-triggers.cjs');
+const damage=require('./damage-engine.cjs');
+const {removeEnchantment}=require('./enchantment-lifecycle.cjs');
+function fresh(card,side,defs){
+ const type=card.cardId,{atk,hp}=defs[type];
+ return {type,atk,hp,owner:side,side,m:false,a:false,attacksUsed:0,sourceInstanceId:card.instanceId};
+}
+function summonFree(s,a,defs,events){
+ const {side,to}=a,card=s.private[side].hand.find(c=>c.instanceId===a.target.instanceId);
+ const piece=fresh(card,side,defs);
+ piece.destroyAtEnd=side;
+ summonFromHand(s,side,card.instanceId,to,piece);
+ events.push({type:'creature:summoned',side,cell:to,cardId:piece.type},...resolveSummonTriggers(s,to,defs).events);
+}
+function token(p,defs){return p.generatedToken||defs[p.type].token;}
+function leave(s,cell,events,reason){
+ const p=s.board[cell],id=p.sourceInstanceId;
+ const attached=e=>e.target?.kind==='creature'&&e.target.instanceId===id;
+ for(const e of s.enchantments.filter(attached))removeEnchantment(s,e,events,'invalid-target');
+ if(s.temporaryEffects)s.temporaryEffects=s.temporaryEffects.filter(e=>!attached(e));
+ s.board[cell]=null;
+ events.push({type:reason,side:p.side,cell,cardId:p.type});
+}
+function blink(s,cell,defs,events){
+ const p=s.board[cell];
+ if(token(p,defs))return leave(s,cell,events,'creature:vanished');
+ leave(s,cell,events,'creature:exiled');
+ // The card travels with its owner. Only a battlefield incarnation has action history.
+ const exile=s.server.exile??=[];
+ exile.push({instanceId:p.physicalInstanceId??p.sourceInstanceId,cardId:p.originalCardId??p.type,owner:p.owner});
+ const card=exile.pop();
+ const piece=fresh(card,card.owner,defs);
+ piece.physicalInstanceId=card.instanceId;
+ s.server.nextReturnId=(s.server.nextReturnId||0)+1;
+ piece.sourceInstanceId='return-'+s.server.nextReturnId;
+ s.board[cell]=piece;
+ events.push({type:'creature:returned',side:piece.side,cell,cardId:piece.type},...resolveSummonTriggers(s,cell,defs).events);
+}
+function removeTokens(s,defs,events){
+ s.board.forEach((p,k)=>{if(p&&token(p,defs))leave(s,k,events,'creature:vanished');});
+}
+function destroy(s,cells,defs,events){
+ if(!cells.length)return;
+ const deaths=damage.destroyCreatures(s,cells,defs);
  events.push(...deaths);
  require('./effect-events.cjs').dispatchGroup(s,deaths,defs,events);
 }
-module.exports={valid,query,resolve,exchange,destroyPair};
+module.exports={fresh,summonFree,blink,removeTokens,destroy};
+
+},
+"./enchantment-lifecycle.cjs":function(module,exports,require){
+'use strict';
+/** Enchantment lifecycle hooks. Rules are registered by effect ID, not embedded in turn code. */
+const A3=require('./a3-rules.js');
+const EFFECTS={
+ 'バーサーク':{
+  onTick({state,enchantment}){const p=state.board.find(p=>p&&p.sourceInstanceId===enchantment.target?.instanceId);if(p)p.berserk=A3.berserk(state.enchantments,enchantment.target);},
+  onRemove({state,enchantment}){const p=state.board.find(p=>p&&p.sourceInstanceId===enchantment.target?.instanceId);if(p)p.berserk=A3.berserk(state.enchantments,enchantment.target);}
+ },
+ '恩寵の光':{}, 'マイン':{}, '決戦':{}, '防御結界':{}, '王の覚醒':{},
+ '封魔':{expireAtTargetTurnEnd:true}
+};
+function removeEnchantment(state,enchantment,events,reason='expired'){
+ const index=state.enchantments.indexOf(enchantment);
+ if(index<0)return false;
+ const grave=state.players[enchantment.owner]?.graveyard;
+ if(!grave)throw new TypeError('Invalid enchantment owner');
+ state.enchantments.splice(index,1);
+ grave.push({instanceId:enchantment.instanceId,cardId:enchantment.cardId});
+ EFFECTS[enchantment.cardId]?.onRemove?.({state,enchantment,events,reason});
+ events.push({type:'enchantment:expired',instanceId:enchantment.instanceId,cardId:enchantment.cardId,reason});
+ return true;
+}
+function onTurnEnd(state,side,events){
+ for(const e of [...state.enchantments])if(EFFECTS[e.cardId]?.expireAtTargetTurnEnd&&e.target?.side===side){removeEnchantment(state,e,events,'target-turn-ended');}
+}
+function onTurnStart(state,side,events){
+ for(const e of [...state.enchantments]){
+  if(e.caster!==side||e.createdTurn===state.turn||EFFECTS[e.cardId]?.expireAtTargetTurnEnd)continue;
+  if(!Number.isInteger(e.remainingTurns)||e.remainingTurns<1)throw new TypeError('Invalid remainingTurns');
+  e.remainingTurns--;
+  if(e.remainingTurns===0){removeEnchantment(state,e,events);continue;}
+  EFFECTS[e.cardId]?.onTick?.({state,enchantment:e,events});
+  events.push({type:'enchantment:ticked',instanceId:e.instanceId,remainingTurns:e.remainingTurns});
+ }
+}
+function revalidate(state,events=[]){for(const e of [...state.enchantments])if(A3.durations[e.cardId]&&!A3.stillValid(state.board,e))removeEnchantment(state,e,events,'invalid-target');}
+function relocateEnchantment(state,enchantment,target,events){
+ const previous={...enchantment,target:enchantment.target};
+ enchantment.target=target;
+ const effect=EFFECTS[enchantment.cardId];
+ effect?.onRemove?.({state,enchantment:previous});
+ effect?.onTick?.({state,enchantment});
+ events.push({type:'enchantment:moved',instanceId:enchantment.instanceId,cardId:enchantment.cardId});
+}
+module.exports={revalidate,EFFECTS,removeEnchantment,relocateEnchantment,onTurnEnd,onTurnStart};
 
 },
 "./wind-spells.cjs":function(module,exports,require){
@@ -2058,54 +2184,6 @@ function candidates(state,from,move){
 module.exports={candidates};
 
 },
-"./enchantment-lifecycle.cjs":function(module,exports,require){
-'use strict';
-/** Enchantment lifecycle hooks. Rules are registered by effect ID, not embedded in turn code. */
-const A3=require('./a3-rules.js');
-const EFFECTS={
- 'バーサーク':{
-  onTick({state,enchantment}){const p=state.board.find(p=>p&&p.sourceInstanceId===enchantment.target?.instanceId);if(p)p.berserk=A3.berserk(state.enchantments,enchantment.target);},
-  onRemove({state,enchantment}){const p=state.board.find(p=>p&&p.sourceInstanceId===enchantment.target?.instanceId);if(p)p.berserk=A3.berserk(state.enchantments,enchantment.target);}
- },
- '恩寵の光':{}, 'マイン':{}, '決戦':{}, '防御結界':{}, '王の覚醒':{},
- '封魔':{expireAtTargetTurnEnd:true}
-};
-function removeEnchantment(state,enchantment,events,reason='expired'){
- const index=state.enchantments.indexOf(enchantment);
- if(index<0)return false;
- const grave=state.players[enchantment.owner]?.graveyard;
- if(!grave)throw new TypeError('Invalid enchantment owner');
- state.enchantments.splice(index,1);
- grave.push({instanceId:enchantment.instanceId,cardId:enchantment.cardId});
- EFFECTS[enchantment.cardId]?.onRemove?.({state,enchantment,events,reason});
- events.push({type:'enchantment:expired',instanceId:enchantment.instanceId,cardId:enchantment.cardId,reason});
- return true;
-}
-function onTurnEnd(state,side,events){
- for(const e of [...state.enchantments])if(EFFECTS[e.cardId]?.expireAtTargetTurnEnd&&e.target?.side===side){removeEnchantment(state,e,events,'target-turn-ended');}
-}
-function onTurnStart(state,side,events){
- for(const e of [...state.enchantments]){
-  if(e.caster!==side||e.createdTurn===state.turn||EFFECTS[e.cardId]?.expireAtTargetTurnEnd)continue;
-  if(!Number.isInteger(e.remainingTurns)||e.remainingTurns<1)throw new TypeError('Invalid remainingTurns');
-  e.remainingTurns--;
-  if(e.remainingTurns===0){removeEnchantment(state,e,events);continue;}
-  EFFECTS[e.cardId]?.onTick?.({state,enchantment:e,events});
-  events.push({type:'enchantment:ticked',instanceId:e.instanceId,remainingTurns:e.remainingTurns});
- }
-}
-function revalidate(state,events=[]){for(const e of [...state.enchantments])if(A3.durations[e.cardId]&&!A3.stillValid(state.board,e))removeEnchantment(state,e,events,'invalid-target');}
-function relocateEnchantment(state,enchantment,target,events){
- const previous={...enchantment,target:enchantment.target};
- enchantment.target=target;
- const effect=EFFECTS[enchantment.cardId];
- effect?.onRemove?.({state,enchantment:previous});
- effect?.onTick?.({state,enchantment});
- events.push({type:'enchantment:moved',instanceId:enchantment.instanceId,cardId:enchantment.cardId});
-}
-module.exports={revalidate,EFFECTS,removeEnchantment,relocateEnchantment,onTurnEnd,onTurnStart};
-
-},
 "./royal-wind.cjs":function(module,exports,require){
 'use strict';
 const {destinations,relocate}=require('./wind-spells.cjs');
@@ -2230,7 +2308,7 @@ function applyAction(state,envelope,authenticatedSide,definitions){
  const request=validateRequest(envelope,authenticatedSide,state.revision);
  if(!request.ok)return reject(request.code);
  const action=request.envelope.action;
- if(action.side!==state.activeSide&&!(state.server.pendingChoice&&['choosePromotion','chooseAdvanceDraw'].includes(action.type)&&action.side===state.server.pendingChoice.side))return reject('NOT_YOUR_TURN');
+ if(action.side!==state.activeSide&&!(action.type==='chooseTokenCell'&&state.server.pendingSummon?.side===action.side)&&!(state.server.pendingChoice&&['choosePromotion','chooseAdvanceDraw'].includes(action.type)&&action.side===state.server.pendingChoice.side))return reject('NOT_YOUR_TURN');
  if(state.server.gameOver)return reject('GAME_OVER');
  if(state.server.processingDepth||state.server.pendingTriggerCount||state.server.resolving)return reject('RESOLUTION_PENDING');
  if(state.server.pendingChoice?.type==='advanceDraw'){
@@ -2324,7 +2402,7 @@ function applyAction(state,envelope,authenticatedSide,definitions){
  const selected=action.instanceId?matching.find(c=>c.instanceId===action.instanceId):matching.length===1?matching[0]:null;
  if(!selected)return reject(matching.length>1&&!action.instanceId?'AMBIGUOUS_CARD':'CARD_NOT_IN_HAND');
  // Atomic copy: all mutations occur on a clone, only successful result is returned.
- const piece={type:action.cardId,atk:definition.atk,hp:definition.hp,owner:action.side,side:action.side,m:false,a:false,attacksUsed:0,sourceInstanceId:selected.instanceId};
+ const piece=require('./battlefield.cjs').fresh(selected,action.side,definitions);
  summonFromHand(next,action.side,selected.instanceId,action.to,piece);
  M.spend(next.players[action.side],definition.cost,payment);
  next.revision++;
@@ -2353,6 +2431,10 @@ function advanceTurn(state,side,definitions){
  if(state.server.gameOver)return {ok:false,code:'GAME_OVER'};
  const events=[{type:'turn:ended',side}];
  dispatch(state,'turn:ended',{side},definitions,events);
+ if(!state.server.gameOver){
+  const due=state.board.flatMap((p,k)=>p?.destroyAtEnd===side?[k]:[]);
+  require('./battlefield.cjs').destroy(state,due,definitions,events);
+ }
  if(state.server.gameOver)return {ok:true,events};
  require('./a1-rules.js').expireRestrictions(state.board,side);
  onTurnEnd(state,side,events);
@@ -2424,13 +2506,20 @@ function cast(state,action,defs){
  if(!card)return {ok:false,code:'CARD_NOT_IN_HAND'};
  playCard(state,side,card.instanceId);M.spend(state.players[side],d.cost,payment);
  const events=[];require('./effect-events.cjs').recordCardUse(state,side,card,defs,events);
- if(cardId==='クロスフレイム'||cardId==='ポイズンミスト'){
-  const cells=[target.k,...require('./board-neighbors.cjs').orthogonalCells(target.k)];
+ const field=require('./battlefield.cjs');
+ switch(cardId){
+ case '幻想の召喚':field.summonFree(state,action,defs,events);return {ok:true,events};
+ case '次元の瞬き':field.blink(state,index,defs,events);return {ok:true,events};
+ case '死の抱擁':field.destroy(state,[index],defs,events);return {ok:true,events};
+ case '現世への回帰':field.removeTokens(state,defs,events);return {ok:true,events};
+ }
+ if(cardId==='クロスフレイム'||cardId==='ポイズンミスト'||cardId==='天罰'){
+  const cells=cardId==='天罰'?[...state.board.keys()]:[target.k,...require('./board-neighbors.cjs').orthogonalCells(target.k)];
   if(cardId==='ポイズンミスト'){
    for(const k of cells)require('./creature-status.cjs').poison(state,state.board[k]?.sourceInstanceId,d.poisonTurns);
    return {ok:true,events};
   }
-  const damage=require('./damage-engine.cjs').damageCreatureGroup(state,cells,2,defs);
+  const damage=require('./damage-engine.cjs').damageCreatureGroup(state,cells,cardId==='天罰'?4:2,defs);
   events.push(...damage);
   require('./effect-events.cjs').dispatchGroup(state,damage,defs,events);
   return {ok:true,events};
@@ -2527,7 +2616,7 @@ function list(s,side,zone){return zone==='graveyard'?(s.graveyards?.[side]||[]):
 function used(s){return new Set([
  ...sides.flatMap(side=>['hand','deck'].flatMap(z=>(list(s,side,z)||[]).filter(c=>typeof c==='object').map(c=>c.instanceId))),
  ...sides.flatMap(side=>['hand','deck'].flatMap(z=>(s.coreBridge?.zones?.[side]?.[z]||[]).map(c=>c.instanceId))),
- ...(s.board||[]).filter(Boolean).map(p=>p.sourceInstanceId),
+ ...(s.board||[]).filter(Boolean).flatMap(p=>[p.sourceInstanceId,p.physicalInstanceId]),
  ...(s.enchantments||[]).map(e=>e.instanceId),
  ...sides.flatMap(side=>(s.graveyards?.[side]||[]).map(c=>c.instanceId)),
  ...sides.flatMap(side=>['hand','deck'].flatMap(z=>(s.cardIdentities?.[side]?.[z]||[]).map(c=>c.instanceId))),
@@ -2553,7 +2642,7 @@ function drawIdentity(s,side){ensure(s);const deck=list(s,side,'deck'),hand=list
 function take(s,side,index){ensure(s);const hand=list(s,side,'hand');if(!Number.isInteger(index)||index<0||index>=hand.length)throw Error('INVALID_CARD_INDEX');hand.splice(index,1);const card=s.cardIdentities[side].hand.splice(index,1)[0];for(const viewer of sides){const known=s.coreBridge?.server?.revealedTo?.[viewer];if(known)s.coreBridge.server.revealedTo[viewer]=known.filter(id=>id!==card.instanceId);}return card;}
 function stage(s,side,index){if(s.pendingCardTransfers?.[side])throw Error('CARD_TRANSFER_PENDING');const c=take(s,side,index);(s.pendingCardTransfers||={})[side]=c;return c;}
 function finish(s,side,cardId){const c=s.pendingCardTransfers?.[side];if(!c)return null;if(c.cardId!==cardId)throw Error('CARD_TRANSFER_MISMATCH');delete s.pendingCardTransfers[side];return c.instanceId;}
-function validate(s){ensure(s);const all=[];for(const side of sides)for(const zone of ['hand','deck'])for(const c of s.cardIdentities[side][zone])all.push(c.instanceId);for(const side of sides){for(const c of s.graveyards?.[side]||[])all.push(c.instanceId);for(const c of s.attributeMana?.[side]?.cards||[])all.push(c.instanceId);}for(const p of s.board||[])if(p?.sourceInstanceId!==undefined)all.push(p.sourceInstanceId);for(const e of s.enchantments||[])all.push(e.instanceId);const ids=all.map(String);if(new Set(ids).size!==ids.length)throw Error('DUPLICATE_PHYSICAL_ID');return true;}
+function validate(s){ensure(s);const all=[];for(const side of sides)for(const zone of ['hand','deck'])for(const c of s.cardIdentities[side][zone])all.push(c.instanceId);for(const side of sides){for(const c of s.graveyards?.[side]||[])all.push(c.instanceId);for(const c of s.attributeMana?.[side]?.cards||[])all.push(c.instanceId);}for(const p of s.board||[])if(p?.sourceInstanceId!==undefined){all.push(p.sourceInstanceId);if(p.physicalInstanceId!==undefined)all.push(p.physicalInstanceId);}for(const e of s.enchantments||[])all.push(e.instanceId);const ids=all.map(String);if(new Set(ids).size!==ids.length)throw Error('DUPLICATE_PHYSICAL_ID');return true;}
 return {ensure,allocate,draw:drawIdentity,take,stage,finish,validate};
 });
 
@@ -2764,4 +2853,4 @@ function atKing(a,side){return ['king','player'].includes(a.target?.kind)&&a.tar
 function same(a,b){return JSON.stringify(a)===JSON.stringify(b);}
 module.exports={id,target,view,selection,atCell,atKing,same};
 
-}};const cache={};function load(id){if(cache[id])return cache[id].exports;const m=cache[id]={exports:{}};modules[id](m,m.exports,load);return m.exports;}globalThis.B2Runtime={refreshRights:load('./creature-status.cjs').refreshRights,Core:load('./game-core.cjs'),random:load('./a3-rules.js').random,deckValidationFactory:load('./deck-validation.cjs').create,definitions:{"歩兵":{"type":"creature","cost":1,"atk":3,"hp":5,"move":[[-1,0]],"deckCount":2,"description":"能力なし。"},"銀級兵":{"type":"creature","cost":3,"atk":4,"hp":6,"move":[[-1,-1],[-1,0],[-1,1],[1,-1],[1,1]],"deckCount":3,"description":"能力なし。"},"金級兵":{"type":"creature","cost":4,"atk":5,"hp":6,"move":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,0]],"deckCount":2,"description":"能力なし。"},"チャリオット":{"type":"creature","cost":5,"atk":5,"hp":6,"move":[[-1,0],[-2,0]],"attack":[[-1,-1],[-1,0],[-1,1]],"deckCount":1,"description":"移動：前方1〜2マス（途中の駒は飛び越えない）。"},"アーチャー":{"type":"creature","cost":3,"atk":4,"hp":3,"move":[[0,-1],[-1,0],[0,1]],"attack":[[-2,0]],"deckCount":1,"description":"間の駒を越えて攻撃できる。"},"盗賊":{"type":"creature","cost":2,"atk":2,"hp":5,"move":[[-1,-1],[-1,0],[-1,1]],"attack":[[-1,0]],"deckCount":1,"abilities":["thief_attack_mana"],"description":"通常攻撃成立後、自分の最大マナと未使用マナをそれぞれ1増やす（それぞれ上限10）。"},"サラマンダー":{"type":"creature","cost":3,"atk":3,"hp":5,"move":[[-1,-1],[-1,0],[-1,1]],"attack":[[-1,0]],"deckCount":2,"abilities":["salamander_counter"],"description":"敵クリーチャーから攻撃された時、攻撃してきたクリーチャーに3ダメージを与える。"},"踊り子":{"type":"creature","cost":3,"atk":1,"hp":2,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[],"deckCount":2,"abilities":["dancer_aura"],"description":"このクリーチャーが戦場にいる間、他の味方クリーチャーの攻撃力+1。複数体の効果は重複する。"},"戦狼":{"type":"creature","cost":4,"atk":2,"hp":6,"move":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,0]],"deckCount":2,"abilities":["war_wolf_pack"],"description":"このクリーチャーの攻撃力は、戦場にいるほかの味方クリーチャー1体につき+1される。"},"ディアブロ":{"type":"creature","cost":6,"atk":6,"hp":9,"move":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"deckCount":1,"abilities":["diablo_turn_start"],"description":"あなたのターン開始時に、あなたの王に2点のダメージを与える。"},"オルトロス":{"type":"creature","cost":4,"atk":2,"hp":7,"move":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,0]],"attack":[[0,-1],[-1,-1],[-1,0],[-1,1],[0,1]],"deckCount":2,"abilities":["orthros_double_attack","orthros_self_damage"],"description":"このクリーチャーは1ターンに2回攻撃できる。攻撃時、あなたの王に1点のダメージ。"},"隠密":{"jump":true,"movement":{"jump":true},"type":"creature","cost":3,"atk":3,"hp":5,"move":[[-2,-1],[-2,1]],"attack":[[0,-1],[-1,-1],[-1,0],[-1,1],[0,1]],"deckCount":2,"abilities":["promote_assassin"],"description":"敵陣最奥列に到達時、暗殺者に変身できる。"},"ソーサラー":{"type":"creature","cost":4,"atk":2,"hp":2,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"deckCount":2,"abilities":["sorcerer_bolt"],"description":"攻撃権とマナ2を支払い、盤上の任意のクリーチャー/王に2点のダメージを与える。"},"守備兵":{"type":"creature","cost":4,"atk":3,"hp":6,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"deckCount":2,"abilities":["guard_barricade"],"description":"召喚時、左右の空きマスのどちらかにバリケードを1体生成する。両方埋まっている場合は生成しない。"},"バリケード":{"type":"creature","deckType":"token","cost":0,"atk":0,"hp":3,"move":[],"attack":[],"deckCount":0,"token":true,"description":"移動・攻撃できないトークン。倒されると消滅し、墓地には入らない。"},"暗殺者":{"type":"creature","deckType":"transform","cost":null,"atk":6,"hp":6,"move":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"attack":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"deckCount":0,"description":"隠密が変身した姿。"},"ファイヤーボルト":{"type":"spell","cost":2,"damage":2,"deckCount":2,"description":"クリーチャーまたは王を選び、2ダメージ。敵味方どちらも対象にできる。"},"圧殺":{"type":"spell","cost":7,"deckCount":0,"description":"相手の王を選ぶ。使用時、あなたがクリーチャーを10体以上コントロールしていたら相手の王のHPを0にする。条件を満たさない場合もコストとカードを消費し、何も起きない。"},"裏切り":{"type":"spell","cost":10,"deckCount":0,"description":"盤上の敵味方いずれかのクリーチャー1体を選び、コントローラーを相手側に変更する。所有者・位置・HP・付属エンチャントは変わらない。使用したターン、対象クリーチャーは移動も攻撃も出来ない。"},"転移魔法":{"type":"spell","cost":5,"deckCount":0,"description":"敵味方のクリーチャー1体を選び、戦場の空きマスへ転移させる。通常の移動権は消費しない。"},"解呪":{"type":"spell","cost":2,"deckCount":1,"description":"クリーチャー・王・マス・盤面全体の公開エンチャントまたは公開一時効果を1つ解除。公開対象がなければ非公開エンチャントをランダムに1枚解除。対象なしでもカードとコストを消費。"},"ホープ":{"type":"spell","cost":1,"draw":2,"deckCount":4,"description":"自分または相手の王を選ぶ。対象のプレイヤーはカードを2枚引く。"},"マナ":{"type":"spell","cost":2,"gainMana":1,"deckCount":3,"description":"自分の最大マナと未使用マナを1増やす（最大10）。"},"バーサーク":{"type":"enchant","cost":3,"duration":3,"deckCount":2,"visual":{"auraColor":"#b985ff"},"description":"敵味方のクリーチャー1体。3ターン基本攻撃力を1.5倍（端数切り上げ）にし、移動・攻撃は前方1マスのみ。複数枚の期間は独立し、効果は重複しない。"},"マイン":{"type":"enchant","cost":2,"duration":4,"deckCount":0,"description":"空きマスに設置。4ターン以内に駒が入ると5ダメージを与えて消滅。敵味方どちらにも発動。"},"防御結界":{"type":"enchant","cost":2,"duration":3,"deckCount":2,"description":"3ターンの間、対象のマスに配置されたクリーチャーが受けるダメージを1減らす。"},"封魔":{"type":"enchant","cost":4,"duration":1,"deckCount":0,"description":"相手の王に付ける。付いている王のコントローラーはスペルを使用できない。相手の次のターン終了時まで。"},"王の覚醒":{"type":"enchant","cost":2,"duration":3,"deckCount":0,"description":"あなたの王に付ける。3ターンの間、王は自陣1段目の任意のマスに攻撃力5で攻撃できる。1ターンに1回。敵軍クリーチャーのみ対象。このカードの能力は重複しない。"},"決戦":{"type":"enchant","cost":4,"duration":2,"deckCount":1,"description":"2ターンの間、敵味方すべてのクリーチャーの攻撃力+1。後から召喚された駒も対象。重ねがけ可能。"},"突風":{"type":"spell","deckType":"normal","cost":2,"deckCount":0,"description":"クリーチャーを1体選び、あなたから見て敵陣方向へ1マス動かす。敵味方どちらも対象にできる。移動権は消費しない。移動先が盤外または占有済みの対象は選べない。"},"竜巻":{"type":"spell","deckType":"normal","cost":3,"deckCount":0,"description":"対象のクリーチャーに1点のダメージ。その後、対象クリーチャーを上下左右いずれかの方向に1マス動かす。上下左右に空きマスがない場合、位置は変わらず効果は終了する。敵味方どちらも対象にできる。移動権は消費しない。"},"ポーン":{"type":"creature","deckType":"normal","cost":1,"deckCount":0,"atk":3,"hp":5,"move":[[-1,0]],"attack":[[-1,-1],[-1,1]],"abilities":[],"description":"能力なし"},"スワップスペル":{"type":"spell","deckType":"normal","cost":5,"deckCount":0,"description":"クリーチャーを2体選び、その位置を入れ替える。敵味方どちらも対象にできる。移動権は消費しない。","creaturePair":"distinct"},"恩寵の光":{"type":"enchant","deckType":"normal","cost":4,"deckCount":0,"description":"2ターンの間、敵味方すべてのクリーチャーと王が受けるダメージを1点軽減する。この効果は重複する。"},"風精霊の加護":{"type":"enchant","deckType":"normal","cost":3,"duration":3,"deckCount":0,"description":"あなたの王につける。3ターンの間、王は「自軍1段目のクリーチャー1体を選び、あなたから見て敵陣方向へ1マス動かす」能力を得る。敵味方どちらも対象にできる。この能力は自分のターンに1度、コスト0で使える。移動権は消費しない。移動先が占有済みの対象は選べない。このカードの能力は重複しない。"},"天狗":{"type":"creature","deckType":"normal","cost":5,"hp":6,"atk":5,"deckCount":0,"move":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1],[-2,0],[2,0],[0,-2],[0,2]],"attack":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"abilities":["flight"],"description":"飛行：移動範囲内の空きマスへ、途中の駒を飛び越えて移動できる。"},"遊撃騎兵":{"type":"creature","deckType":"normal","cost":5,"hp":6,"atk":5,"deckCount":0,"move":[[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]],"attack":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"jump":true,"abilities":[],"description":"縦に2マス・横に1マス、または縦に1マス・横に2マス離れた空きマスへ移動する。途中の駒には影響されない。能力なし。"},"ヒーラー":{"type":"creature","deckType":"normal","cost":2,"hp":1,"atk":1,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"abilities":["heal"],"abilityKinds":{"heal":"activated"},"description":"移動権と攻撃権を消費し、自軍クリーチャー1体または自軍王のHPを1回復する。自分自身も対象にできる。コスト0。移動権と攻撃権が両方未使用の場合のみ使える。クリーチャーは初期HPを超えて回復せず、王はHP20を超えて回復できる。"},"覇王の参謀":{"type":"creature","deckType":"normal","cost":4,"hp":2,"atk":3,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"abilities":["heal_draw"],"triggers":[{"id":"heal_draw","on":"king:healed","controllerEvent":true,"targetKind":"player","unit":{"unitId":"heal_draw","mode":"sequential","targetPolicy":"valid-only","operations":[{"kind":"draw","count":1}]}}],"description":"あなたの王のHPが回復するたび、あなたはカードを1枚引く。"},"求道者":{"type":"creature","deckType":"normal","cost":3,"hp":6,"atk":1,"deckCount":0,"move":[[-1,-1],[-1,0],[-1,1]],"attack":[[-1,-1],[-1,0],[-1,1]],"abilities":["draw_growth"],"triggers":[{"id":"draw_growth","on":"card:drawn","controllerEvent":true,"unit":{"unitId":"draw_growth","mode":"sequential","targetPolicy":"valid-only","operations":[{"kind":"growAttack","amount":1}]}}],"description":"あなたがカードを1枚引くたび、このクリーチャーのATKが1上がる。この上昇は、このクリーチャーが盤上にいる間持続する。"},"密命を受けし者":{"type":"creature","deckType":"normal","cost":3,"hp":3,"atk":2,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"description":"敵陣最奥列に到達した時、「密命を受けし者2」に進化する。","evolution":{"rank":"enemy","to":"密命を受けし者2"}},"密命を受けし者2":{"type":"creature","deckType":"transform","cost":null,"hp":3,"atk":2,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"description":"自陣1段目に到達した時、「密命を受けし者3」に進化する。","evolution":{"rank":"own","to":"密命を受けし者3"}},"密命を受けし者3":{"type":"creature","deckType":"transform","cost":null,"hp":3,"atk":2,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"description":"敵陣最奥列に到達した時、「密命の遂行者」に進化する。","evolution":{"rank":"enemy","to":"密命の遂行者"}},"密命の遂行者":{"type":"creature","deckType":"transform","cost":null,"hp":3,"atk":2,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"description":"このクリーチャーに進化した時、相手の王のHPを0にする。","onEvolution":"defeat_enemy_king"},"占い師":{"type":"creature","deckType":"normal","cost":3,"hp":3,"atk":1,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"description":"攻撃権1回分と2マナを消費し、カードを1枚引く。","abilities":["fortune_draw"],"abilityKinds":{"fortune_draw":"activated"}},"強制的呪術":{"type":"spell","deckType":"normal","cost":2,"deckCount":0,"creaturePair":"opposed","description":"あなたがコントロールするクリーチャー1体と、相手がコントロールするクリーチャー1体を選び、それらを破壊する。"},"ベンケイ":{"type":"creature","deckType":"normal","cost":4,"hp":6,"atk":3,"deckCount":0,"move":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"attack":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"description":"通常攻撃後、攻撃対象のクリーチャーの基本ATKを2下げ、自身のATKを2上げる。ただし、この能力で攻撃対象の基本ATKは0未満にならない。この増減は、それぞれのクリーチャーが盤上にいる間持続する。","abilities":["attack_exchange_power"],"abilityKinds":{"attack_exchange_power":"triggered"}},"土ゴーレム":{"type":"creature","deckType":"normal","cost":4,"hp":7,"atk":5,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[0,-1],[-1,-1],[-1,0],[-1,1],[0,1]],"description":"能力なし。"},"ゴーレム使い":{"type":"creature","deckType":"normal","cost":3,"hp":3,"atk":2,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"description":"移動権と攻撃権、および4マナを消費し、このクリーチャーの上下左右いずれかの空きマスに土ゴーレムを1体生成する。移動権と攻撃権が両方未使用の場合のみ使える。","abilities":["generate_golem"],"abilityKinds":{"generate_golem":"activated"},"generatedCreature":"土ゴーレム"},"槍兵":{"type":"creature","deckType":"normal","cost":2,"hp":4,"atk":3,"deckCount":0,"move":[[0,-1],[-1,0],[0,1]],"attack":[[-1,0],[-2,0]],"description":"前方1マスまたは2マス先を攻撃できる。間にクリーチャーがいる場合、その先は攻撃できない。能力なし。","attackObstructed":true},"ゴブリン":{"type":"creature","deckType":"normal","cost":1,"hp":3,"atk":3,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"description":"能力なし。"},"クロスフレイム":{"type":"spell","deckType":"normal","cost":4,"deckCount":0,"targetKind":"cell","description":"盤内のマスを1つ選び、そのマスと上下左右に隣接するマスの全クリーチャーに2点のダメージを与える。敵味方どちらにもダメージを与える。"},"狂信者":{"type":"creature","deckType":"normal","cost":4,"hp":7,"atk":3,"deckCount":0,"move":[[0,-1],[-1,-1],[-1,0],[-1,1],[0,1]],"attack":[[0,-1],[-1,-1],[-1,0],[-1,1],[0,1]],"description":"このクリーチャーの通常攻撃で、実際にダメージを受けたクリーチャーまたは王が失ったHP分、あなたの王のHPを回復する。","abilities":["attack_heal_king"],"abilityKinds":{"attack_heal_king":"triggered"}},"エネルヴェイト":{"type":"spell","deckType":"normal","cost":3,"deckCount":0,"targetKind":"creature","description":"クリーチャー1体を衰弱状態にする。敵味方どちらも対象にできる。\n(※衰弱状態:自軍ターンの開始時に移動権と攻撃権が回復しない。)"},"チュパカブラ":{"type":"creature","deckType":"normal","cost":3,"hp":4,"atk":1,"deckCount":0,"move":[[-1,-1],[-1,0],[-1,1]],"attack":[[-1,-1],[-1,0],[-1,1]],"description":"通常攻撃後、攻撃したクリーチャーが生存していれば衰弱状態にする。\n(※衰弱状態:自軍ターンの開始時に移動権と攻撃権が回復しない。)","abilities":["attack_paralyze"],"abilityKinds":{"attack_paralyze":"triggered"}},"ポイズンミスト":{"type":"spell","deckType":"normal","cost":4,"deckCount":0,"targetKind":"cell","poisonTurns":4,"description":"盤内のマスを1つ選び、そのマスと上下左右に隣接するマスの全クリーチャーを4ターンの間、毒状態にする。\n(※毒状態:自軍ターン開始時に1点のダメージを受ける。追加で毒状態になる場合、毒状態の継続ターン数が加算される。)"},"崩れゆく巨像":{"type":"creature","deckType":"normal","cost":7,"hp":9,"atk":9,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[0,-1],[-1,-1],[-1,0],[-1,1],[0,1],[1,0]],"description":"あなたのターン終了時、このクリーチャーは衰弱状態になる。\n(※衰弱状態:自軍ターンの開始時に移動権と攻撃権が回復しない。)","abilities":["colossus_weaken"],"triggers":[{"id":"colossus_weaken","on":"turn:ended","controllerEvent":true,"unit":{"unitId":"colossus_weaken","mode":"sequential","targetPolicy":"valid-only","operations":[{"kind":"weaken"}]}}]},"献身的なガーディアン":{"type":"creature","deckType":"normal","cost":4,"hp":6,"atk":1,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"description":"上下左右に隣接する自軍クリーチャーがダメージを受ける場合、そのダメージを全て肩代わりする。","abilities":["guard_damage"]},"上級弓兵":{"type":"creature","deckType":"normal","cost":4,"hp":3,"atk":4,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-2,0],[0,-2],[0,2],[2,0]],"description":"能力なし。"},"バジリスク":{"type":"creature","deckType":"normal","cost":4,"hp":4,"atk":2,"deckCount":0,"move":[[-1,-1],[-1,0],[-1,1]],"attack":[[-1,0]],"description":"通常攻撃で実際にダメージを与えたクリーチャーが生存していれば、そのクリーチャーを破壊する。","abilities":["attack_destroy_damaged"],"abilityKinds":{"attack_destroy_damaged":"triggered"}},"電弧の精霊":{"type":"creature","deckType":"normal","cost":2,"hp":2,"atk":6,"deckCount":0,"move":[[-1,0]],"attack":[[-1,0]],"description":"召喚時、このクリーチャーは攻撃権を失う。","abilities":["summon_exhaust"],"abilityKinds":{"summon_exhaust":"triggered"},"keepSummonMove":true},"歴戦の傭兵":{"type":"creature","deckType":"normal","cost":5,"hp":7,"atk":7,"deckCount":0,"move":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"attack":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"description":"通常移動または通常攻撃をするたび、マナを1消費する。マナが0の時、通常移動も通常攻撃もできない。","abilities":["pay_normal_action"]},"剣聖":{"type":"creature","deckType":"normal","cost":6,"hp":7,"atk":6,"deckCount":0,"move":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"attack":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"description":"能力なし。"},"呪文集め":{"type":"creature","deckType":"normal","cost":3,"hp":6,"atk":2,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[0,-1],[-1,-1],[-1,0],[-1,1],[0,1]],"description":"あなたがスペルかエンチャントを使用するたび、このクリーチャーのATKは1上がる。","abilities":["spell_enchant_growth"],"triggers":[{"id":"spell_enchant_growth","on":"card:used","controllerEvent":true,"unit":{"unitId":"spell_enchant_growth","mode":"sequential","targetPolicy":"valid-only","operations":[{"kind":"growAttack","amount":1}]}}]},"グラディエーター":{"type":"creature","deckType":"normal","cost":4,"hp":6,"atk":4,"deckCount":0,"move":[[0,-1],[-1,-1],[-1,0],[-1,1],[0,1],[1,0]],"attack":[[0,-1],[-1,-1],[-1,0],[-1,1],[0,1],[1,0]],"description":"HPが2以下の時、基本ATKが2倍になる。","abilities":["low_hp_double_base_atk"]},"影武者":{"type":"creature","deckType":"normal","cost":5,"hp":4,"atk":2,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"description":"このクリーチャーが盤上にいる間、あなたの王はクリーチャーの通常攻撃の対象にできない。","abilities":["protect_king_from_attack"]},"凱旋の英雄":{"type":"creature","deckType":"normal","cost":7,"hp":7,"atk":6,"deckCount":0,"move":[[-1,-1],[-2,-2],[-3,-3],[-4,-4],[-1,0],[-2,0],[-3,0],[-4,0],[-1,1],[-2,2],[-3,3],[-4,4],[0,-1],[0,-2],[0,-3],[0,-4],[0,1],[0,2],[0,3],[0,4],[1,-1],[2,-2],[3,-3],[4,-4],[1,0],[2,0],[3,0],[4,0],[1,1],[2,2],[3,3],[4,4]],"attack":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"description":"召喚時、このクリーチャーは移動権を失う。","abilities":["summon_exhaust"],"abilityKinds":{"summon_exhaust":"triggered"},"keepSummonAttack":true},"コンプレッションブラスト":{"type":"spell","deckType":"normal","cost":9,"deckCount":0,"targetKind":"opponent-king","description":"相手の王に7点のダメージを与える。","effectUnit":{"unitId":"compression_blast","mode":"sequential","targetPolicy":"all-required","operations":[{"kind":"damage","amount":7}]}},"熟練の狩人":{"type":"creature","deckType":"normal","cost":6,"hp":6,"atk":5,"deckCount":0,"move":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,0]],"attack":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,0]],"description":"召喚時、左右に隣接する生成可能な空きマスのどちらかに狩猟犬を1体生成する。","abilities":["summon_token"],"abilityKinds":{"summon_token":"triggered"},"generatedCreature":"狩猟犬"},"狩猟犬":{"type":"creature","deckType":"token","cost":null,"hp":4,"atk":3,"deckCount":0,"move":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"attack":[[-1,-1],[-1,1],[1,-1],[1,1]],"description":"能力なし。","token":true},"ヒール":{"type":"spell","deckType":"normal","cost":2,"deckCount":0,"targetKind":"friendly-creature","description":"味方クリーチャー1体のHPを5回復する。最大HPを超えない。","effectUnit":{"unitId":"heal_spell","mode":"sequential","targetPolicy":"all-required","operations":[{"kind":"heal","amount":5}]}},"憤怒の悪鬼":{"type":"creature","deckType":"normal","cost":5,"hp":6,"atk":5,"deckCount":0,"move":[[-1,-1],[-1,0],[-1,1],[1,-1],[1,1]],"attack":[[-1,-1],[-1,0],[-1,1],[1,-1],[1,1]],"description":"召喚時、ランダムな相手クリーチャー1体に3点のダメージを与える。","abilities":["summon_random_damage"],"abilityKinds":{"summon_random_damage":"triggered"},"summonDamage":3},"軽歩兵":{"type":"creature","deckType":"normal","cost":1,"hp":4,"atk":3,"deckCount":0,"move":[[-1,0],[1,0]],"attack":[[-1,0],[1,0]],"description":"能力なし。"},"戦術指揮官":{"type":"creature","deckType":"normal","cost":4,"hp":6,"atk":4,"deckCount":0,"move":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,0]],"attack":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,0]],"description":"上下左右に隣接する、自身以外の味方クリーチャーのATKを1上げる。","abilities":["adjacent_atk_aura"]},"絶対領域":{"type":"enchant","deckType":"normal","cost":3,"deckCount":0,"targetKind":"cell","description":"盤内の空きマス1つに3ターン付与する。このマスへ通常移動で着地したり、召喚・生成したりできない。通常移動での通過と効果移動での出入りは可能。このマスでは通常移動・通常攻撃はできないが、起動能力は使用できる。"},"風使い":{"type":"creature","deckType":"normal","cost":4,"hp":2,"atk":3,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"description":"攻撃権1回分と3マナを消費し、盤上のクリーチャー1体をあなたから見て敵陣方向へ1マス動かす。敵味方と自身を選べる。移動先は盤内の空きマスに限る。","abilities":["wind_push"],"abilityKinds":{"wind_push":"activated"}},"九尾の狐":{"type":"creature","deckType":"normal","cost":8,"hp":3,"atk":3,"deckCount":0,"move":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"attack":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"description":"召喚時、移動権と攻撃権を失う。通常攻撃で実際にダメージを与えたクリーチャーが生存していれば、そのコントロールを得る。","abilities":["summon_exhaust","attack_capture_damaged"],"abilityKinds":{"summon_exhaust":"triggered","attack_capture_damaged":"triggered"}},"オオミカミ":{"type":"creature","deckType":"normal","cost":7,"hp":7,"atk":4,"deckCount":0,"move":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"attack":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"description":"あなたのターン開始時、自身を含む自軍全クリーチャーのHPをそれぞれ5回復する。最大HPを超えない。","abilities":["start_heal_allies"],"triggers":[{"id":"start_heal_allies","on":"turn:started","controllerEvent":true,"targetKind":"controlled-creatures","unit":{"unitId":"start_heal_allies","mode":"sequential","targetPolicy":"valid-only","operations":[{"kind":"heal","amount":5,"eachTarget":true}]}}]},"ティタノボア":{"type":"creature","deckType":"normal","cost":3,"hp":7,"atk":6,"deckCount":0,"move":[[-1,0]],"attack":[[-1,0]],"description":"召喚時、このクリーチャーは攻撃権を失う。","abilities":["summon_exhaust"],"abilityKinds":{"summon_exhaust":"triggered"},"keepSummonMove":true},"前線兵":{"type":"creature","deckType":"normal","cost":2,"hp":5,"atk":3,"deckCount":0,"move":[[-1,-1],[-1,0],[-1,1]],"attack":[[-1,-1],[-1,0],[-1,1]],"description":"能力なし。"},"戦列兵":{"type":"creature","deckType":"normal","cost":2,"hp":5,"atk":4,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"description":"能力なし。"},"精鋭兵":{"type":"creature","deckType":"normal","cost":5,"hp":6,"atk":6,"deckCount":0,"move":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"attack":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"description":"能力なし。"},"鉄牙の先駆兵":{"type":"creature","deckType":"normal","cost":3,"hp":5,"atk":3,"deckCount":0,"move":[[-1,-1],[-1,0],[-1,1]],"attack":[[-1,-1],[-1,0],[-1,1]],"description":"通常移動で前進して中央列またはそれより敵陣側の列に到達した場合、次の自軍ターン開始時まで、最初に受ける敵クリーチャーの通常攻撃のダメージを2点軽減する。この効果は重複しない。","abilities":["vanguard_guard"],"abilityKinds":{"vanguard_guard":"triggered"}},"血盟の闘士":{"type":"creature","deckType":"normal","cost":3,"hp":5,"atk":3,"deckCount":0,"move":[[0,-1],[-1,0],[0,1]],"attack":[[0,-1],[-1,0],[0,1]],"description":"自軍ターン中、自分のカードの効果ダメージによって自軍王のHPが減少した時、ターン終了時までATKを3上げる。この能力は1ターンに1度だけ発動する。","abilities":["blood_oath"],"abilityKinds":{"blood_oath":"triggered"}},"葬火術師":{"type":"creature","deckType":"normal","cost":3,"hp":4,"atk":2,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"description":"自軍ターン中、このクリーチャーの上下左右に隣接する他の味方クリーチャーが撃破された時、その味方クリーチャーがいたマスの上下左右にいる敵クリーチャーすべてに2点のダメージを与える。この能力は1ターンに1度だけ発動する。","abilities":["funeral_fire"],"abilityKinds":{"funeral_fire":"triggered"}},"毒火の調合":{"type":"spell","deckType":"normal","cost":2,"deckCount":0,"targetKind":"poisoned-enemy","description":"毒状態の敵クリーチャー1体を選ぶ。その毒状態の残りターン数を最大3減らし、減らしたターン数と同じ点数のダメージを与える。","effectUnit":{"unitId":"poison_fire","mode":"sequential","targetPolicy":"all-required","operations":[{"kind":"consumePoison","maximum":3}]}},"双牙兵":{"type":"creature","deckType":"normal","cost":2,"hp":5,"atk":2,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"description":"敵クリーチャーを通常攻撃する時、攻撃対象を挟んで自身の反対側に他の味方クリーチャーがいる場合、その攻撃のATKを3上げる。","abilities":["flank_attack"],"abilityKinds":{"flank_attack":"triggered"}},"交代の衛士":{"type":"creature","deckType":"normal","cost":2,"hp":5,"atk":2,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"description":"移動権と1マナを消費し、上下左右に隣接する味方クリーチャー1体と自身の位置を入れ替える。入れ替え対象の味方クリーチャーの行動権は消費しない。","abilities":["ally_swap"],"abilityKinds":{"ally_swap":"activated"}},"結界の織り手":{"type":"creature","deckType":"normal","cost":3,"hp":4,"atk":2,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"description":"攻撃権と1マナを消費する。自身のいるマスまたは上下左右に隣接するマスに付与された公開マスエンチャント1枚を選び、そのエンチャントを上下左右のいずれかに1マス移動させる。敵味方どちらの公開マスエンチャントも対象にできる。","abilities":["weave_enchantment"],"abilityKinds":{"weave_enchantment":"activated"}},"再起の騎士":{"type":"creature","deckType":"normal","cost":3,"hp":6,"atk":3,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"description":"自軍ターン中、自身が通常移動を行った後に、他の自軍カードの能力や効果によってHPが回復した場合、消費済みの移動権を回復する。\n（実際にHPが回復しないと発動しない。）","abilities":["rally_move"],"abilityKinds":{"rally_move":"triggered"}},"静寂の番人":{"type":"creature","deckType":"normal","cost":4,"hp":2,"atk":2,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"description":"このクリーチャーが盤上にいる間、敵味方すべてのクリーチャーは起動能力を使用できない。","abilities":["silence_activated"],"abilityKinds":{"silence_activated":"continuous"}},"解体工兵":{"type":"creature","deckType":"normal","cost":2,"hp":4,"atk":2,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"description":"攻撃権と1マナを消費し、自身または上下左右に隣接するマスにある公開マスエンチャント1枚を解除する。","abilities":["remove_enchantment"],"abilityKinds":{"remove_enchantment":"activated"}}},versions:{"protocol":"card-tactics-b4-match-v1","core":"18dc8ae6234fc208ab641eb4e433a78c0d8c780f75980dd89447f4949460f579","cards":"525f30a03180415fc71a29a1256134e4ae9af968b003fe0dfca0962f14b595be"}};})();
+}};const cache={};function load(id){if(cache[id])return cache[id].exports;const m=cache[id]={exports:{}};modules[id](m,m.exports,load);return m.exports;}globalThis.B2Runtime={refreshRights:load('./creature-status.cjs').refreshRights,Core:load('./game-core.cjs'),random:load('./a3-rules.js').random,deckValidationFactory:load('./deck-validation.cjs').create,definitions:{"歩兵":{"type":"creature","cost":1,"atk":3,"hp":5,"move":[[-1,0]],"deckCount":2,"description":"能力なし。"},"銀級兵":{"type":"creature","cost":3,"atk":4,"hp":6,"move":[[-1,-1],[-1,0],[-1,1],[1,-1],[1,1]],"deckCount":3,"description":"能力なし。"},"金級兵":{"type":"creature","cost":4,"atk":5,"hp":6,"move":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,0]],"deckCount":2,"description":"能力なし。"},"チャリオット":{"type":"creature","cost":5,"atk":5,"hp":6,"move":[[-1,0],[-2,0]],"attack":[[-1,-1],[-1,0],[-1,1]],"deckCount":1,"description":"移動：前方1〜2マス（途中の駒は飛び越えない）。"},"アーチャー":{"type":"creature","cost":3,"atk":4,"hp":3,"move":[[0,-1],[-1,0],[0,1]],"attack":[[-2,0]],"deckCount":1,"description":"間の駒を越えて攻撃できる。"},"盗賊":{"type":"creature","cost":2,"atk":2,"hp":5,"move":[[-1,-1],[-1,0],[-1,1]],"attack":[[-1,0]],"deckCount":1,"abilities":["thief_attack_mana"],"description":"通常攻撃成立後、自分の最大マナと未使用マナをそれぞれ1増やす（それぞれ上限10）。"},"サラマンダー":{"type":"creature","cost":3,"atk":3,"hp":5,"move":[[-1,-1],[-1,0],[-1,1]],"attack":[[-1,0]],"deckCount":2,"abilities":["salamander_counter"],"description":"敵クリーチャーから攻撃された時、攻撃してきたクリーチャーに3ダメージを与える。"},"踊り子":{"type":"creature","cost":3,"atk":1,"hp":2,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[],"deckCount":2,"abilities":["dancer_aura"],"description":"このクリーチャーが戦場にいる間、他の味方クリーチャーの攻撃力+1。複数体の効果は重複する。"},"戦狼":{"type":"creature","cost":4,"atk":2,"hp":6,"move":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,0]],"deckCount":2,"abilities":["war_wolf_pack"],"description":"このクリーチャーの攻撃力は、戦場にいるほかの味方クリーチャー1体につき+1される。"},"ディアブロ":{"type":"creature","cost":6,"atk":6,"hp":9,"move":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"deckCount":1,"abilities":["diablo_turn_start"],"description":"あなたのターン開始時に、あなたの王に2点のダメージを与える。"},"オルトロス":{"type":"creature","cost":4,"atk":2,"hp":7,"move":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,0]],"attack":[[0,-1],[-1,-1],[-1,0],[-1,1],[0,1]],"deckCount":2,"abilities":["orthros_double_attack","orthros_self_damage"],"description":"このクリーチャーは1ターンに2回攻撃できる。攻撃時、あなたの王に1点のダメージ。"},"隠密":{"jump":true,"movement":{"jump":true},"type":"creature","cost":3,"atk":3,"hp":5,"move":[[-2,-1],[-2,1]],"attack":[[0,-1],[-1,-1],[-1,0],[-1,1],[0,1]],"deckCount":2,"abilities":["promote_assassin"],"description":"敵陣最奥列に到達時、暗殺者に変身できる。"},"ソーサラー":{"type":"creature","cost":4,"atk":2,"hp":2,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"deckCount":2,"abilities":["sorcerer_bolt"],"description":"攻撃権とマナ2を支払い、盤上の任意のクリーチャー/王に2点のダメージを与える。"},"守備兵":{"type":"creature","cost":4,"atk":3,"hp":6,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"deckCount":2,"abilities":["guard_barricade"],"description":"このクリーチャーが戦場に出た時、左右の空きマスのどちらかにバリケードを1体生成する。両方埋まっている場合は生成しない。"},"バリケード":{"type":"creature","deckType":"token","cost":0,"atk":0,"hp":3,"move":[],"attack":[],"deckCount":0,"token":true,"description":"移動・攻撃できないトークン。倒されると消滅し、墓地には入らない。"},"暗殺者":{"type":"creature","deckType":"transform","cost":null,"atk":6,"hp":6,"move":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"attack":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"deckCount":0,"description":"隠密が変身した姿。"},"ファイヤーボルト":{"type":"spell","cost":2,"damage":2,"deckCount":2,"description":"クリーチャーまたは王を選び、2ダメージ。敵味方どちらも対象にできる。"},"圧殺":{"type":"spell","cost":7,"deckCount":0,"description":"相手の王を選ぶ。使用時、あなたがクリーチャーを10体以上コントロールしていたら相手の王のHPを0にする。条件を満たさない場合もコストとカードを消費し、何も起きない。"},"裏切り":{"type":"spell","cost":10,"deckCount":0,"description":"盤上の敵味方いずれかのクリーチャー1体を選び、コントローラーを相手側に変更する。所有者・位置・HP・付属エンチャントは変わらない。使用したターン、対象クリーチャーは移動も攻撃も出来ない。"},"転移魔法":{"type":"spell","cost":5,"deckCount":0,"description":"敵味方のクリーチャー1体を選び、戦場の空きマスへ転移させる。通常の移動権は消費しない。"},"解呪":{"type":"spell","cost":2,"deckCount":1,"description":"クリーチャー・王・マス・盤面全体の公開エンチャントまたは公開一時効果を1つ解除。公開対象がなければ非公開エンチャントをランダムに1枚解除。対象なしでもカードとコストを消費。"},"ホープ":{"type":"spell","cost":1,"draw":2,"deckCount":4,"description":"自分または相手の王を選ぶ。対象のプレイヤーはカードを2枚引く。"},"マナ":{"type":"spell","cost":2,"gainMana":1,"deckCount":3,"description":"自分の最大マナと未使用マナを1増やす（最大10）。"},"バーサーク":{"type":"enchant","cost":3,"duration":3,"deckCount":2,"visual":{"auraColor":"#b985ff"},"description":"敵味方のクリーチャー1体。3ターン基本攻撃力を1.5倍（端数切り上げ）にし、移動・攻撃は前方1マスのみ。複数枚の期間は独立し、効果は重複しない。"},"マイン":{"type":"enchant","cost":2,"duration":4,"deckCount":0,"description":"空きマスに設置。4ターン以内に駒が入ると5ダメージを与えて消滅。敵味方どちらにも発動。"},"防御結界":{"type":"enchant","cost":2,"duration":3,"deckCount":2,"description":"3ターンの間、対象のマスに配置されたクリーチャーが受けるダメージを1減らす。"},"封魔":{"type":"enchant","cost":4,"duration":1,"deckCount":0,"description":"相手の王に付ける。付いている王のコントローラーはスペルを使用できない。相手の次のターン終了時まで。"},"王の覚醒":{"type":"enchant","cost":2,"duration":3,"deckCount":0,"description":"あなたの王に付ける。3ターンの間、王は自陣1段目の任意のマスに攻撃力5で攻撃できる。1ターンに1回。敵軍クリーチャーのみ対象。このカードの能力は重複しない。"},"決戦":{"type":"enchant","cost":4,"duration":2,"deckCount":1,"description":"2ターンの間、敵味方すべてのクリーチャーの攻撃力+1。後から召喚された駒も対象。重ねがけ可能。"},"突風":{"type":"spell","deckType":"normal","cost":2,"deckCount":0,"description":"クリーチャーを1体選び、あなたから見て敵陣方向へ1マス動かす。敵味方どちらも対象にできる。移動権は消費しない。移動先が盤外または占有済みの対象は選べない。"},"竜巻":{"type":"spell","deckType":"normal","cost":3,"deckCount":0,"description":"対象のクリーチャーに1点のダメージ。その後、対象クリーチャーを上下左右いずれかの方向に1マス動かす。上下左右に空きマスがない場合、位置は変わらず効果は終了する。敵味方どちらも対象にできる。移動権は消費しない。"},"ポーン":{"type":"creature","deckType":"normal","cost":1,"deckCount":0,"atk":3,"hp":5,"move":[[-1,0]],"attack":[[-1,-1],[-1,1]],"abilities":[],"description":"能力なし"},"スワップスペル":{"type":"spell","deckType":"normal","cost":5,"deckCount":0,"description":"クリーチャーを2体選び、その位置を入れ替える。敵味方どちらも対象にできる。移動権は消費しない。","creaturePair":"distinct"},"恩寵の光":{"type":"enchant","deckType":"normal","cost":4,"deckCount":0,"description":"2ターンの間、敵味方すべてのクリーチャーと王が受けるダメージを1点軽減する。この効果は重複する。"},"風精霊の加護":{"type":"enchant","deckType":"normal","cost":3,"duration":3,"deckCount":0,"description":"あなたの王につける。3ターンの間、王は「自軍1段目のクリーチャー1体を選び、あなたから見て敵陣方向へ1マス動かす」能力を得る。敵味方どちらも対象にできる。この能力は自分のターンに1度、コスト0で使える。移動権は消費しない。移動先が占有済みの対象は選べない。このカードの能力は重複しない。"},"天狗":{"type":"creature","deckType":"normal","cost":5,"hp":6,"atk":5,"deckCount":0,"move":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1],[-2,0],[2,0],[0,-2],[0,2]],"attack":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"abilities":["flight"],"description":"飛行：移動範囲内の空きマスへ、途中の駒を飛び越えて移動できる。"},"遊撃騎兵":{"type":"creature","deckType":"normal","cost":5,"hp":6,"atk":5,"deckCount":0,"move":[[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]],"attack":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"jump":true,"abilities":[],"description":"縦に2マス・横に1マス、または縦に1マス・横に2マス離れた空きマスへ移動する。途中の駒には影響されない。能力なし。"},"ヒーラー":{"type":"creature","deckType":"normal","cost":2,"hp":1,"atk":1,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"abilities":["heal"],"abilityKinds":{"heal":"activated"},"description":"移動権と攻撃権を消費し、自軍クリーチャー1体または自軍王のHPを1回復する。自分自身も対象にできる。コスト0。移動権と攻撃権が両方未使用の場合のみ使える。クリーチャーは初期HPを超えて回復せず、王はHP20を超えて回復できる。"},"覇王の参謀":{"type":"creature","deckType":"normal","cost":4,"hp":2,"atk":3,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"abilities":["heal_draw"],"triggers":[{"id":"heal_draw","on":"king:healed","controllerEvent":true,"targetKind":"player","unit":{"unitId":"heal_draw","mode":"sequential","targetPolicy":"valid-only","operations":[{"kind":"draw","count":1}]}}],"description":"あなたの王のHPが回復するたび、あなたはカードを1枚引く。"},"求道者":{"type":"creature","deckType":"normal","cost":3,"hp":6,"atk":1,"deckCount":0,"move":[[-1,-1],[-1,0],[-1,1]],"attack":[[-1,-1],[-1,0],[-1,1]],"abilities":["draw_growth"],"triggers":[{"id":"draw_growth","on":"card:drawn","controllerEvent":true,"unit":{"unitId":"draw_growth","mode":"sequential","targetPolicy":"valid-only","operations":[{"kind":"growAttack","amount":1}]}}],"description":"あなたがカードを1枚引くたび、このクリーチャーのATKが1上がる。この上昇は、このクリーチャーが盤上にいる間持続する。"},"密命を受けし者":{"type":"creature","deckType":"normal","cost":3,"hp":3,"atk":2,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"description":"敵陣最奥列に到達した時、「密命を受けし者2」に進化する。","evolution":{"rank":"enemy","to":"密命を受けし者2"}},"密命を受けし者2":{"type":"creature","deckType":"transform","cost":null,"hp":3,"atk":2,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"description":"自陣1段目に到達した時、「密命を受けし者3」に進化する。","evolution":{"rank":"own","to":"密命を受けし者3"}},"密命を受けし者3":{"type":"creature","deckType":"transform","cost":null,"hp":3,"atk":2,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"description":"敵陣最奥列に到達した時、「密命の遂行者」に進化する。","evolution":{"rank":"enemy","to":"密命の遂行者"}},"密命の遂行者":{"type":"creature","deckType":"transform","cost":null,"hp":3,"atk":2,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"description":"このクリーチャーに進化した時、相手の王のHPを0にする。","onEvolution":"defeat_enemy_king"},"占い師":{"type":"creature","deckType":"normal","cost":3,"hp":3,"atk":1,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"description":"攻撃権1回分と2マナを消費し、カードを1枚引く。","abilities":["fortune_draw"],"abilityKinds":{"fortune_draw":"activated"}},"強制的呪術":{"type":"spell","deckType":"normal","cost":2,"deckCount":0,"creaturePair":"opposed","description":"あなたがコントロールするクリーチャー1体と、相手がコントロールするクリーチャー1体を選び、それらを破壊する。"},"ベンケイ":{"type":"creature","deckType":"normal","cost":4,"hp":6,"atk":3,"deckCount":0,"move":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"attack":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"description":"通常攻撃後、攻撃対象のクリーチャーの基本ATKを2下げ、自身のATKを2上げる。ただし、この能力で攻撃対象の基本ATKは0未満にならない。この増減は、それぞれのクリーチャーが盤上にいる間持続する。","abilities":["attack_exchange_power"],"abilityKinds":{"attack_exchange_power":"triggered"}},"土ゴーレム":{"type":"creature","deckType":"normal","cost":4,"hp":7,"atk":5,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[0,-1],[-1,-1],[-1,0],[-1,1],[0,1]],"description":"能力なし。"},"ゴーレム使い":{"type":"creature","deckType":"normal","cost":3,"hp":3,"atk":2,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"description":"移動権と攻撃権、および4マナを消費し、このクリーチャーの上下左右いずれかの空きマスに土ゴーレムを1体生成する。移動権と攻撃権が両方未使用の場合のみ使える。","abilities":["generate_golem"],"abilityKinds":{"generate_golem":"activated"},"generatedCreature":"土ゴーレム"},"槍兵":{"type":"creature","deckType":"normal","cost":2,"hp":4,"atk":3,"deckCount":0,"move":[[0,-1],[-1,0],[0,1]],"attack":[[-1,0],[-2,0]],"description":"前方1マスまたは2マス先を攻撃できる。間にクリーチャーがいる場合、その先は攻撃できない。能力なし。","attackObstructed":true},"ゴブリン":{"type":"creature","deckType":"normal","cost":1,"hp":3,"atk":3,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"description":"能力なし。"},"クロスフレイム":{"type":"spell","deckType":"normal","cost":4,"deckCount":0,"targetKind":"cell","description":"盤内のマスを1つ選び、そのマスと上下左右に隣接するマスの全クリーチャーに2点のダメージを与える。敵味方どちらにもダメージを与える。"},"狂信者":{"type":"creature","deckType":"normal","cost":4,"hp":7,"atk":3,"deckCount":0,"move":[[0,-1],[-1,-1],[-1,0],[-1,1],[0,1]],"attack":[[0,-1],[-1,-1],[-1,0],[-1,1],[0,1]],"description":"このクリーチャーの通常攻撃で、実際にダメージを受けたクリーチャーまたは王が失ったHP分、あなたの王のHPを回復する。","abilities":["attack_heal_king"],"abilityKinds":{"attack_heal_king":"triggered"}},"エネルヴェイト":{"type":"spell","deckType":"normal","cost":3,"deckCount":0,"targetKind":"creature","description":"クリーチャー1体を衰弱状態にする。敵味方どちらも対象にできる。\n(※衰弱状態:自軍ターンの開始時に移動権と攻撃権が回復しない。)"},"チュパカブラ":{"type":"creature","deckType":"normal","cost":3,"hp":4,"atk":1,"deckCount":0,"move":[[-1,-1],[-1,0],[-1,1]],"attack":[[-1,-1],[-1,0],[-1,1]],"description":"通常攻撃後、攻撃したクリーチャーが生存していれば衰弱状態にする。\n(※衰弱状態:自軍ターンの開始時に移動権と攻撃権が回復しない。)","abilities":["attack_paralyze"],"abilityKinds":{"attack_paralyze":"triggered"}},"ポイズンミスト":{"type":"spell","deckType":"normal","cost":4,"deckCount":0,"targetKind":"cell","poisonTurns":4,"description":"盤内のマスを1つ選び、そのマスと上下左右に隣接するマスの全クリーチャーを4ターンの間、毒状態にする。\n(※毒状態:自軍ターン開始時に1点のダメージを受ける。追加で毒状態になる場合、毒状態の継続ターン数が加算される。)"},"崩れゆく巨像":{"type":"creature","deckType":"normal","cost":7,"hp":9,"atk":9,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[0,-1],[-1,-1],[-1,0],[-1,1],[0,1],[1,0]],"description":"あなたのターン終了時、このクリーチャーは衰弱状態になる。\n(※衰弱状態:自軍ターンの開始時に移動権と攻撃権が回復しない。)","abilities":["colossus_weaken"],"triggers":[{"id":"colossus_weaken","on":"turn:ended","controllerEvent":true,"unit":{"unitId":"colossus_weaken","mode":"sequential","targetPolicy":"valid-only","operations":[{"kind":"weaken"}]}}]},"献身的なガーディアン":{"type":"creature","deckType":"normal","cost":4,"hp":6,"atk":1,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"description":"上下左右に隣接する自軍クリーチャーがダメージを受ける場合、そのダメージを全て肩代わりする。","abilities":["guard_damage"]},"上級弓兵":{"type":"creature","deckType":"normal","cost":4,"hp":3,"atk":4,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-2,0],[0,-2],[0,2],[2,0]],"description":"能力なし。"},"バジリスク":{"type":"creature","deckType":"normal","cost":4,"hp":4,"atk":2,"deckCount":0,"move":[[-1,-1],[-1,0],[-1,1]],"attack":[[-1,0]],"description":"通常攻撃で実際にダメージを与えたクリーチャーが生存していれば、そのクリーチャーを破壊する。","abilities":["attack_destroy_damaged"],"abilityKinds":{"attack_destroy_damaged":"triggered"}},"電弧の精霊":{"type":"creature","deckType":"normal","cost":2,"hp":2,"atk":6,"deckCount":0,"move":[[-1,0]],"attack":[[-1,0]],"description":"このクリーチャーが戦場に出た時、攻撃権を失う。","abilities":["summon_exhaust"],"abilityKinds":{"summon_exhaust":"triggered"},"keepSummonMove":true},"歴戦の傭兵":{"type":"creature","deckType":"normal","cost":5,"hp":7,"atk":7,"deckCount":0,"move":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"attack":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"description":"通常移動または通常攻撃をするたび、マナを1消費する。マナが0の時、通常移動も通常攻撃もできない。","abilities":["pay_normal_action"]},"剣聖":{"type":"creature","deckType":"normal","cost":6,"hp":7,"atk":6,"deckCount":0,"move":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"attack":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"description":"能力なし。"},"呪文集め":{"type":"creature","deckType":"normal","cost":3,"hp":6,"atk":2,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[0,-1],[-1,-1],[-1,0],[-1,1],[0,1]],"description":"あなたがスペルかエンチャントを使用するたび、このクリーチャーのATKは1上がる。","abilities":["spell_enchant_growth"],"triggers":[{"id":"spell_enchant_growth","on":"card:used","controllerEvent":true,"unit":{"unitId":"spell_enchant_growth","mode":"sequential","targetPolicy":"valid-only","operations":[{"kind":"growAttack","amount":1}]}}]},"グラディエーター":{"type":"creature","deckType":"normal","cost":4,"hp":6,"atk":4,"deckCount":0,"move":[[0,-1],[-1,-1],[-1,0],[-1,1],[0,1],[1,0]],"attack":[[0,-1],[-1,-1],[-1,0],[-1,1],[0,1],[1,0]],"description":"HPが2以下の時、基本ATKが2倍になる。","abilities":["low_hp_double_base_atk"]},"影武者":{"type":"creature","deckType":"normal","cost":5,"hp":4,"atk":2,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"description":"このクリーチャーが盤上にいる間、あなたの王はクリーチャーの通常攻撃の対象にできない。","abilities":["protect_king_from_attack"]},"凱旋の英雄":{"type":"creature","deckType":"normal","cost":7,"hp":7,"atk":6,"deckCount":0,"move":[[-1,-1],[-2,-2],[-3,-3],[-4,-4],[-1,0],[-2,0],[-3,0],[-4,0],[-1,1],[-2,2],[-3,3],[-4,4],[0,-1],[0,-2],[0,-3],[0,-4],[0,1],[0,2],[0,3],[0,4],[1,-1],[2,-2],[3,-3],[4,-4],[1,0],[2,0],[3,0],[4,0],[1,1],[2,2],[3,3],[4,4]],"attack":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"description":"このクリーチャーが戦場に出た時、移動権を失う。","abilities":["summon_exhaust"],"abilityKinds":{"summon_exhaust":"triggered"},"keepSummonAttack":true},"コンプレッションブラスト":{"type":"spell","deckType":"normal","cost":9,"deckCount":0,"targetKind":"opponent-king","description":"相手の王に7点のダメージを与える。","effectUnit":{"unitId":"compression_blast","mode":"sequential","targetPolicy":"all-required","operations":[{"kind":"damage","amount":7}]}},"熟練の狩人":{"type":"creature","deckType":"normal","cost":6,"hp":6,"atk":5,"deckCount":0,"move":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,0]],"attack":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,0]],"description":"このクリーチャーが戦場に出た時、左右に隣接する生成可能な空きマスのどちらかに狩猟犬を1体生成する。","abilities":["summon_token"],"abilityKinds":{"summon_token":"triggered"},"generatedCreature":"狩猟犬"},"狩猟犬":{"type":"creature","deckType":"token","cost":null,"hp":4,"atk":3,"deckCount":0,"move":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"attack":[[-1,-1],[-1,1],[1,-1],[1,1]],"description":"能力なし。","token":true},"ヒール":{"type":"spell","deckType":"normal","cost":2,"deckCount":0,"targetKind":"friendly-creature","description":"味方クリーチャー1体のHPを5回復する。最大HPを超えない。","effectUnit":{"unitId":"heal_spell","mode":"sequential","targetPolicy":"all-required","operations":[{"kind":"heal","amount":5}]}},"憤怒の悪鬼":{"type":"creature","deckType":"normal","cost":5,"hp":6,"atk":5,"deckCount":0,"move":[[-1,-1],[-1,0],[-1,1],[1,-1],[1,1]],"attack":[[-1,-1],[-1,0],[-1,1],[1,-1],[1,1]],"description":"このクリーチャーが戦場に出た時、ランダムな相手クリーチャー1体に3点のダメージを与える。","abilities":["summon_random_damage"],"abilityKinds":{"summon_random_damage":"triggered"},"summonDamage":3},"軽歩兵":{"type":"creature","deckType":"normal","cost":1,"hp":4,"atk":3,"deckCount":0,"move":[[-1,0],[1,0]],"attack":[[-1,0],[1,0]],"description":"能力なし。"},"戦術指揮官":{"type":"creature","deckType":"normal","cost":4,"hp":6,"atk":4,"deckCount":0,"move":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,0]],"attack":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,0]],"description":"上下左右に隣接する、自身以外の味方クリーチャーのATKを1上げる。","abilities":["adjacent_atk_aura"]},"絶対領域":{"type":"enchant","deckType":"normal","cost":3,"deckCount":0,"targetKind":"cell","description":"盤内の空きマス1つに3ターン付与する。このマスへ通常移動で着地したり、召喚・生成したりできない。通常移動での通過と効果移動での出入りは可能。このマスでは通常移動・通常攻撃はできないが、起動能力は使用できる。"},"風使い":{"type":"creature","deckType":"normal","cost":4,"hp":2,"atk":3,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"description":"攻撃権1回分と3マナを消費し、盤上のクリーチャー1体をあなたから見て敵陣方向へ1マス動かす。敵味方と自身を選べる。移動先は盤内の空きマスに限る。","abilities":["wind_push"],"abilityKinds":{"wind_push":"activated"}},"九尾の狐":{"type":"creature","deckType":"normal","cost":8,"hp":3,"atk":3,"deckCount":0,"move":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"attack":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"description":"このクリーチャーが戦場に出た時、移動権と攻撃権を失う。通常攻撃で実際にダメージを与えたクリーチャーが生存していれば、そのコントロールを得る。","abilities":["summon_exhaust","attack_capture_damaged"],"abilityKinds":{"summon_exhaust":"triggered","attack_capture_damaged":"triggered"}},"オオミカミ":{"type":"creature","deckType":"normal","cost":7,"hp":7,"atk":4,"deckCount":0,"move":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"attack":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"description":"あなたのターン開始時、自身を含む自軍全クリーチャーのHPをそれぞれ5回復する。最大HPを超えない。","abilities":["start_heal_allies"],"triggers":[{"id":"start_heal_allies","on":"turn:started","controllerEvent":true,"targetKind":"controlled-creatures","unit":{"unitId":"start_heal_allies","mode":"sequential","targetPolicy":"valid-only","operations":[{"kind":"heal","amount":5,"eachTarget":true}]}}]},"ティタノボア":{"type":"creature","deckType":"normal","cost":3,"hp":7,"atk":6,"deckCount":0,"move":[[-1,0]],"attack":[[-1,0]],"description":"このクリーチャーが戦場に出た時、攻撃権を失う。","abilities":["summon_exhaust"],"abilityKinds":{"summon_exhaust":"triggered"},"keepSummonMove":true},"前線兵":{"type":"creature","deckType":"normal","cost":2,"hp":5,"atk":3,"deckCount":0,"move":[[-1,-1],[-1,0],[-1,1]],"attack":[[-1,-1],[-1,0],[-1,1]],"description":"能力なし。"},"戦列兵":{"type":"creature","deckType":"normal","cost":2,"hp":5,"atk":4,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"description":"能力なし。"},"精鋭兵":{"type":"creature","deckType":"normal","cost":5,"hp":6,"atk":6,"deckCount":0,"move":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"attack":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"description":"能力なし。"},"鉄牙の先駆兵":{"type":"creature","deckType":"normal","cost":3,"hp":5,"atk":3,"deckCount":0,"move":[[-1,-1],[-1,0],[-1,1]],"attack":[[-1,-1],[-1,0],[-1,1]],"description":"通常移動で前進して中央列またはそれより敵陣側の列に到達した場合、次の自軍ターン開始時まで、最初に受ける敵クリーチャーの通常攻撃のダメージを2点軽減する。この効果は重複しない。","abilities":["vanguard_guard"],"abilityKinds":{"vanguard_guard":"triggered"}},"血盟の闘士":{"type":"creature","deckType":"normal","cost":3,"hp":5,"atk":3,"deckCount":0,"move":[[0,-1],[-1,0],[0,1]],"attack":[[0,-1],[-1,0],[0,1]],"description":"自軍ターン中、自分のカードの効果ダメージによって自軍王のHPが減少した時、ターン終了時までATKを3上げる。この能力は1ターンに1度だけ発動する。","abilities":["blood_oath"],"abilityKinds":{"blood_oath":"triggered"}},"葬火術師":{"type":"creature","deckType":"normal","cost":3,"hp":4,"atk":2,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"description":"自軍ターン中、このクリーチャーの上下左右に隣接する他の味方クリーチャーが撃破された時、その味方クリーチャーがいたマスの上下左右にいる敵クリーチャーすべてに2点のダメージを与える。この能力は1ターンに1度だけ発動する。","abilities":["funeral_fire"],"abilityKinds":{"funeral_fire":"triggered"}},"毒火の調合":{"type":"spell","deckType":"normal","cost":1,"deckCount":0,"targetKind":"poisoned-enemy","description":"毒状態の敵クリーチャー1体を選ぶ。その毒状態の残りターン数を0にし、減らしたターン数と同じ点数のダメージを与える。","effectUnit":{"unitId":"poison_fire","mode":"sequential","targetPolicy":"all-required","operations":[{"kind":"consumePoison"}]}},"双牙兵":{"type":"creature","deckType":"normal","cost":2,"hp":5,"atk":2,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"description":"敵クリーチャーを通常攻撃する時、攻撃対象を挟んで自身の反対側に他の味方クリーチャーがいる場合、その攻撃のATKを3上げる。","abilities":["flank_attack"],"abilityKinds":{"flank_attack":"triggered"}},"交代の衛士":{"type":"creature","deckType":"normal","cost":2,"hp":5,"atk":2,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"description":"移動権と1マナを消費し、上下左右に隣接する味方クリーチャー1体と自身の位置を入れ替える。入れ替え対象の味方クリーチャーの行動権は消費しない。","abilities":["ally_swap"],"abilityKinds":{"ally_swap":"activated"}},"結界の織り手":{"type":"creature","deckType":"normal","cost":3,"hp":4,"atk":2,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"description":"攻撃権と1マナを消費する。自身のいるマスまたは上下左右に隣接するマスに付与された公開マスエンチャント1枚を選び、そのエンチャントを上下左右のいずれかに1マス移動させる。敵味方どちらの公開マスエンチャントも対象にできる。","abilities":["weave_enchantment"],"abilityKinds":{"weave_enchantment":"activated"}},"再起の騎士":{"type":"creature","deckType":"normal","cost":3,"hp":6,"atk":3,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"description":"自軍ターン中、自身が通常移動を行った後に、他の自軍カードの能力や効果によってHPが回復した場合、消費済みの移動権を回復する。\n（実際にHPが回復しないと発動しない。）","abilities":["rally_move"],"abilityKinds":{"rally_move":"triggered"}},"静寂の番人":{"type":"creature","deckType":"normal","cost":4,"hp":2,"atk":2,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"description":"このクリーチャーが盤上にいる間、敵味方すべてのクリーチャーは起動能力を使用できない。","abilities":["silence_activated"],"abilityKinds":{"silence_activated":"continuous"}},"解体工兵":{"type":"creature","deckType":"normal","cost":2,"hp":4,"atk":2,"deckCount":0,"move":[[-1,0],[0,-1],[0,1],[1,0]],"attack":[[-1,0],[0,-1],[0,1],[1,0]],"description":"攻撃権と1マナを消費し、自身のいるマスまたは上下左右に隣接するマスに付与された公開マスエンチャント1枚を解除する。","abilities":["remove_enchantment"],"abilityKinds":{"remove_enchantment":"activated"}},"軍勢を率いる者、ミカエル":{"type":"creature","deckType":"normal","cost":10,"hp":7,"atk":6,"deckCount":0,"move":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1],[-2,0],[2,0],[0,-2],[0,2]],"attack":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"description":"飛行。このクリーチャーが戦場に出た時、自陣1段目の生成可能な空きマスすべてに天使トークンを1体ずつ生成する。","requiredMana":4,"abilities":["flight","summon_row"],"abilityKinds":{"summon_row":"triggered"},"generatedCreature":"天使"},"天使":{"type":"creature","deckType":"token","cost":null,"hp":4,"atk":3,"deckCount":0,"move":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"attack":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],"description":"能力なし。","token":true},"幻想の召喚":{"type":"spell","deckType":"normal","deckCount":0,"cost":4,"requiredMana":3,"targetKind":"hand-summon","description":"あなたの手札からクリーチャーカードを1枚選び、そのコストを支払わずに召喚する。あなたのターン終了時、そのクリーチャーを破壊する。"},"次元の瞬き":{"type":"spell","deckType":"normal","deckCount":0,"cost":5,"requiredMana":1,"targetKind":"creature","description":"敵味方いずれかのクリーチャー1体を追放し、その後、オーナーのコントロール下で元のマスに戻す。"},"封門の番人":{"type":"creature","deckType":"normal","cost":4,"hp":6,"atk":4,"deckCount":0,"move":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,0]],"attack":[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,0]],"description":"このクリーチャーが戦場にいる間、敵味方すべてのクリーチャーの「戦場に出た時」の能力は発動しない。","abilities":["seal_entry"],"abilityKinds":{"seal_entry":"continuous"}},"死の抱擁":{"type":"spell","deckType":"normal","deckCount":0,"cost":5,"requiredMana":2,"targetKind":"creature","description":"クリーチャー1体を対象とする。そのクリーチャーを破壊する。"},"天罰":{"type":"spell","deckType":"normal","deckCount":0,"cost":6,"requiredMana":2,"targetKind":"global","description":"戦場のすべてのクリーチャーに4点のダメージを与える。"},"現世への回帰":{"type":"spell","deckType":"normal","deckCount":0,"cost":3,"requiredMana":1,"targetKind":"global","description":"戦場のすべてのトークンを消滅させる。"}},versions:{"protocol":"card-tactics-b4-match-v1","core":"6d2f67b951435da7c014b20c84fae4468d1ce82db00b97ba819fa2d69caf8fc3","cards":"4f8d6b3d06e38d92d68dc26a0861698c786d5242184bf88361cfbdf0b82af845"}};})();

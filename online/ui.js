@@ -35,6 +35,7 @@
  const atKing=(a,s)=>a.type==='attack_king'&&s!==state.view.viewer||['king','player'].includes(a.target?.kind)&&a.target.side===s;
  function options(){
   const v=state.view;
+  if(D[selected?.cardId]?.targetKind==='hand-summon'&&!source)return [];
   if(N.enchantmentAbility(mode)&&!target)return [];
   return v.options.filter(o=>belongs(o,v)&&(!source||o.action.target?.instanceId===source)&&(!target||target(o.action)));
  }
@@ -137,11 +138,20 @@
    const back=button('取消',()=>{target=null;render(state);},!usable());back.className='useCardButton';actions.append(back);
   }
   const imageType=selected?.kind==='piece'?v.board[selected.cell]?.type:selected?.kind==='card'&&D[selected.cardId].type==='creature'?selected.cardId:null;
-  const query=selected?.kind==='card'?options():[];
+  const free=D[selected?.cardId]?.targetKind==='hand-summon';
+  const query=free?v.options.filter(o=>belongs(o,v)):selected?.kind==='card'?options():[];
+  if(free&&query.length){
+   v.ownHand.forEach((c,i)=>{
+    if(!query.some(o=>o.action.target.instanceId===c.instanceId))return;
+    const b=button((source===c.instanceId?'選択中　':'')+'手札'+(i+1)+'　'+c.cardId,()=>{source=c.instanceId;render(state);},!usable());
+    b.className='useCardButton';actions.append(b);
+   });
+   const cancel=button('取消',()=>{clear();render(state);},!usable());cancel.className='useCardButton';actions.append(cancel);
+  }
   const d=selected?.kind==='card'?D[selected.cardId]:null;
   const reason=d?N.cardUseReason({available:query.length>0,active:v.activeSide===v.viewer,paused:!usable(),sealed:d.type==='spell'&&C.spellsBlocked(v,v.viewer),cost:d.cost,mana:v.players[v.viewer].mana}):'';
   info.scrollTop=oldInfoScroll;
-  N.renderDetailStatus({reason,choice:N.mandatoryPrompt(v.choice?.kind==='tokenCell'?'token':v.choice?.kind,v.choice?.tokenId),guide:d?.creaturePair?N.creaturePairGuide(d.creaturePair,!!source):source?'転移先の空きマスを選んでください。':'',scope:detailScope()});updateInfoScroll();
+  N.renderDetailStatus({reason,choice:N.mandatoryPrompt(v.choice?.kind==='tokenCell'?'token':v.choice?.kind,v.choice?.tokenId),guide:free?(source?'召喚先を選択してください。':'情報欄から召喚する手札を選択してください。'):d?.creaturePair?N.creaturePairGuide(d.creaturePair,!!source):source?'転移先の空きマスを選んでください。':'',scope:detailScope()});updateInfoScroll();
   if(imageType){const asset=N.requestCreatureAsset(imageType);if(asset?.status==='loaded'){const img=document.createElement('img');img.className='infoCreatureBackdrop';img.alt='';img.src=asset.image.src;info.prepend(img);}}
  }
  function drawPieces(){const v=state?.view;if(!v)return;N.renderPieces({board:v.board,viewer:v.viewer,describe:describePiece,redrawInfo:renderInfo,afterRender:restoreHits,enchantVisual:p=>{const cards=v.enchantments.filter(e=>e.target?.kind==='creature'&&e.target.instanceId===p.sourceInstanceId);return cards.length?{cards,colors:[...new Set(cards.map(e=>D[e.cardId]?.visual?.auraColor||'#b985ff'))]}:null;}});const column=document.querySelector('.boardColumn');if(!document.body.classList.contains('layout-landscape')&&column?.offsetHeight)$('infoPanel').style.setProperty('--panel-height',column.getBoundingClientRect().height+'px');}

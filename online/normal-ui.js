@@ -110,7 +110,7 @@ function dispelEffectLabel(effect){
  if(effect?.cardId)return `${effect.cardId}（残り${effect.remainingTurns}ターン）`;
  return '一時効果：移動・攻撃禁止を解除';
 }
-function mandatoryPrompt(kind,tokenId='バリケード'){return kind==='guardian'?'肩代わり：色の付いたガーディアンを1体選んでください。取消はできません。':kind==='guardianWait'?'相手が肩代わりするガーディアンを選んでいます。':kind==='effectMove'?'竜巻：色の付いた空きマスへ移動してください。支払い・ダメージは解決済みで、取消はできません。':kind==='token'?tokenId+'の生成先：色の付いた空きマスを選んでください。取消はできません。':'';}
+function mandatoryPrompt(kind,tokenId='バリケード'){return kind==='tokenWait'?'相手が生成先を選んでいます。':kind==='guardian'?'肩代わり：色の付いたガーディアンを1体選んでください。取消はできません。':kind==='guardianWait'?'相手が肩代わりするガーディアンを選んでいます。':kind==='effectMove'?'竜巻：色の付いた空きマスへ移動してください。支払い・ダメージは解決済みで、取消はできません。':kind==='token'?tokenId+'の生成先：色の付いた空きマスを選んでください。取消はできません。':'';}
 function renderDetailStatus(context){
  const info=$('infoContent');if(!info)return;const changed=detailContext?.scope!==context.scope;detailContext=context;
  if(detailNotice?.scope!==context.scope)detailNotice=null;
@@ -425,10 +425,16 @@ function describeBattleAction(events,{viewer,activeSide,before,after,turn,defini
     if(!swapping)board[e.from]=null;
     priorMove={from:e.from,to:e.to,displaced};break;
    }
+   case 'creature:exiled':case 'creature:vanished':
+    add(unit(board[e.cell])+(e.type==='creature:exiled'?'を追放':'が消滅'));
+    shownDefeat.add(board[e.cell]?.sourceInstanceId);board[e.cell]=null;break;
+   case 'creature:returned':
    case 'creature:summoned': {
     const final=finalBoard[e.cell],id=final?.type===e.cardId&&final.side===e.side?final.sourceInstanceId:
      events.find(d=>d.type==='creature:defeated'&&d.cell===e.cell&&d.cardId===e.cardId)?.instanceId;
     board[e.cell]={type:e.cardId,side:e.side,sourceInstanceId:id,hp:definitions[e.cardId]?.hp};
+    if(e.type==='creature:summoned'&&!e.token&&definitions[card?.cardId]?.type==='spell')add(unit(board[e.cell])+'を召喚');
+    if(e.type==='creature:returned')add(unit(board[e.cell])+'が帰還');
     if(e.token){add(unit(board[e.cell])+'を生成');if(id!=null)shownToken.add(id);}
     break;
    }
@@ -1671,7 +1677,7 @@ function moraleHTML(history,side){
  return history?rewardLine('士気高揚',history.manaClaimed[side]):'';
 }
  function creatureInfoHTML({piece:p,advanceRewards,viewer,definition:d,power:current,display,range,abilityHTML='',description='',berserkDescription='基本攻撃力1.5倍（端数切り上げ）、移動・攻撃は前方1マスのみ。',cellEffects=[]}){
-  return `<div class="infoName creatureInfoName">${escape(p.type)}</div><div class="creatureBasics">`+infoLine(`${p.side===viewer?'自軍':'敵軍'} / コスト ${p.generatedToken||d.token?'—':d.cost??'—'}`)+infoLine(`HP ${p.hp} / ${d.hp}　ATK ${current.total}（基本 ${current.base}${p.baseAtkLoss?` / ベンケイ −${p.baseAtkLoss}適用済み`:''}${current.dancer?` / 踊り子 +${current.dancer}`:''}${current.pack?` / 味方 +${current.pack}`:''}${current.commander?` / 戦術指揮官 +${current.commander}`:''}${current.growth?` / 蓄積 ${current.growth>0?'+':''}${current.growth}`:''}）`)+infoLine(`${display.move.label} / ${display.attack.label}`)+breakthroughHTML(advanceRewards,p)+range+'</div>'+(p.paralyzed?infoLine('衰弱：次の自軍ターン開始時に移動権・攻撃権が回復しません。'):'')+(p.poisonTurns>0?infoLine(`毒：残り${p.poisonTurns}ターン。自軍ターン開始時に1点のダメージ。`):'')+(p.vanguardGuard?infoLine('鉄牙の先駆兵：次に受ける敵の通常攻撃を2点軽減。次の自軍ターン開始まで。'):'')+(p.bloodOathBoost?infoLine('血盟の闘士：ATK＋3。このターン終了まで。'):'')+abilityHTML+(description?`<div class="infoEffect">${escape(description)}</div>`:'')+(p.berserk>0?`<div class="infoEffect">バーサーク：残り${p.berserk}ターン<br>${escape(berserkDescription)}</div>`:'')+(current.battle?`<div class="infoEffect">決戦：${current.battleTurns.map(t=>t+'T').join('・')} / ATK +${current.battle}</div>`:'')+cellEffects.map(e=>`<div class="infoEffect">このマス：${escape(e.cardId)} 残り${e.remainingTurns}ターン<br>${escape(e.description||'')}</div>`).join('');
+  return `<div class="infoName creatureInfoName">${escape(p.type)}</div><div class="creatureBasics">`+infoLine(`${p.side===viewer?'自軍':'敵軍'} / コスト ${p.generatedToken||d.token?'—':d.cost??'—'}`)+infoLine(`HP ${p.hp} / ${d.hp}　ATK ${current.total}（基本 ${current.base}${p.baseAtkLoss?` / ベンケイ −${p.baseAtkLoss}適用済み`:''}${current.dancer?` / 踊り子 +${current.dancer}`:''}${current.pack?` / 味方 +${current.pack}`:''}${current.commander?` / 戦術指揮官 +${current.commander}`:''}${current.growth?` / 蓄積 ${current.growth>0?'+':''}${current.growth}`:''}）`)+infoLine(`${display.move.label} / ${display.attack.label}`)+breakthroughHTML(advanceRewards,p)+range+'</div>'+(p.destroyAtEnd?infoLine('幻想の召喚：このターン終了時に破壊。'):'')+(p.paralyzed?infoLine('衰弱：次の自軍ターン開始時に移動権・攻撃権が回復しません。'):'')+(p.poisonTurns>0?infoLine(`毒：残り${p.poisonTurns}ターン。自軍ターン開始時に1点のダメージ。`):'')+(p.vanguardGuard?infoLine('鉄牙の先駆兵：次に受ける敵の通常攻撃を2点軽減。次の自軍ターン開始まで。'):'')+(p.bloodOathBoost?infoLine('血盟の闘士：ATK＋3。このターン終了まで。'):'')+abilityHTML+(description?`<div class="infoEffect">${escape(description)}</div>`:'')+(p.berserk>0?`<div class="infoEffect">バーサーク：残り${p.berserk}ターン<br>${escape(berserkDescription)}</div>`:'')+(current.battle?`<div class="infoEffect">決戦：${current.battleTurns.map(t=>t+'T').join('・')} / ATK +${current.battle}</div>`:'')+cellEffects.map(e=>`<div class="infoEffect">このマス：${escape(e.cardId)} 残り${e.remainingTurns}ターン<br>${escape(e.description||'')}</div>`).join('');
  }
 // Keep explicit references for legacy ability IDs. Never infer links from prose.
 function relatedHTML(d,definitions) {
