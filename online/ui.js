@@ -28,12 +28,16 @@
  function choose(o){if(o&&usable()){const result=B3Poc.choose(o.choiceId);if(result&&!result.ok){N.setNotice('操作を確定できませんでした：'+result.code,detailScope());renderInfo();}}}
  function belongs(o,v){const a=o.action;if(v.choice)return ['chooseTokenCell','chooseEffectCell','chooseGuardian'].includes(a.type);if(!selected)return false;
   if(selected.kind==='card')return a.instanceId===selected.id;
-  if(selected.kind==='piece')return v.board[selected.cell]?.side===v.viewer&&(a.from===selected.cell||a.sourceInstanceId===v.board[selected.cell]?.sourceInstanceId)&&(['heal','generate_golem','wind_push'].includes(mode)?a.abilityId===mode:mode==='ability'?a.type==='activate_ability'&&a.abilityId==='sorcerer_bolt':['move','attack_creature','attack_king'].includes(a.type));
+  if(selected.kind==='piece')return v.board[selected.cell]?.side===v.viewer&&(a.from===selected.cell||a.sourceInstanceId===v.board[selected.cell]?.sourceInstanceId)&&((mode==='heal'||N.paidAbilitySelection(mode))?a.abilityId===mode:mode==='ability'?a.type==='activate_ability'&&a.abilityId==='sorcerer_bolt':['move','attack_creature','attack_king'].includes(a.type));
   return selected.kind==='king'&&selected.side===v.viewer&&a.abilityId===(mode==='wind'?'royal_wind':mode==='ability'?'awaken_attack':null);
  }
- const atCell=(a,k,v)=>D[a.cardId]?.creaturePair&&source?v.board[k]?.sourceInstanceId===a.sourceInstanceId:a.to===k||a.target?.kind==='cell'&&a.target.k===k||a.target?.kind==='creature'&&v.board[k]?.sourceInstanceId===a.target.instanceId&&a.cardId!=='転移魔法';
+ const atCell=(a,k,v)=>a.abilityId==='weave_enchantment'?a.to===k:D[a.cardId]?.creaturePair&&source?v.board[k]?.sourceInstanceId===a.sourceInstanceId:a.to===k||a.target?.kind==='cell'&&a.target.k===k||a.target?.kind==='creature'&&v.board[k]?.sourceInstanceId===a.target.instanceId&&a.cardId!=='転移魔法';
  const atKing=(a,s)=>a.type==='attack_king'&&s!==state.view.viewer||['king','player'].includes(a.target?.kind)&&a.target.side===s;
- function options(){const v=state.view;return v.options.filter(o=>belongs(o,v)&&(!source||o.action.target?.instanceId===source)&&(!target||target(o.action)));}
+ function options(){
+  const v=state.view;
+  if(N.enchantmentAbility(mode)&&!target)return [];
+  return v.options.filter(o=>belongs(o,v)&&(!source||o.action.target?.instanceId===source)&&(!target||target(o.action)));
+ }
  function pickCard(c){if(!state?.view||state.view.choice)return;const same=selected?.kind==='card'&&selected.id===c.instanceId;clear();if(!same)selected={kind:'card',id:c.instanceId,cardId:c.cardId};render(state);}
  function cell(k){if(!state?.view)return;const v=state.view;
   if(usable()){
@@ -41,7 +45,7 @@
    const matches=options().filter(o=>atCell(o.action,k,v));
    if(matches.length===1){choose(matches[0]);return;}
    if(matches.length>1){target=a=>atCell(a,k,v);render(state);return;}
-   if(v.choice)return;
+   if(v.choice||N.enchantmentAbility(mode))return;
   }
   const repeat=selected?.kind==='piece'&&selected.cell===k&&selected.preview;
   clear();selected=v.board[k]?{kind:'piece',cell:k,preview:v.board[k].side!==v.viewer&&!repeat}:{kind:'cell',cell:k};render(state);
@@ -67,6 +71,8 @@
   else if(selected?.kind==='card'){const d=D[selected.cardId];title(selected.cardId);line((d.type==='creature'?'クリーチャー':d.type==='spell'?'スペル':'エンチャント')+' / コスト '+d.cost);if(d.type==='creature'){line('ATK '+d.atk+' / HP '+d.hp);range({type:selected.cardId,side:v.viewer,berserk:0});}description(selected.cardId);}
   else if(selected?.kind==='piece'&&v.board[selected.cell]){const p=v.board[selected.cell],d=D[p.type],power=C.powerForPiece(v,p,D),limit=C.attackLimit(p,D,v);info.innerHTML=N.creatureInfoHTML({piece:p,advanceRewards:v.gameOver?null:v.advanceRewards,viewer:v.viewer,definition:d,power:{...power,total:v.power[selected.cell]},display:describePiece(p,selected.cell),range:N.rangePair(p,(piece,kind)=>describePiece(piece).patterns[kind]),description:d.description,berserkDescription:D.バーサーク.description,cellEffects:v.enchantments.filter(e=>e.target?.k===selected.cell).map(e=>({...e,description:D[e.cardId]?.description}))});
    for(const e of v.enchantments.filter(e=>e.target?.kind==='creature'&&e.target.instanceId===p.sourceInstanceId)){line(e.cardId+' 残り'+e.remainingTurns+'ターン');if(e.cardId!=='バーサーク')description(e.cardId);}
+   const silenced=C.activatedBlocked(v,D);
+   if(p.side===v.viewer&&silenced&&d.abilities?.includes('sorcerer_bolt'))line(N.silenceReason);
    if(p.side===v.viewer&&C.effectiveAbilities(p,D,v).includes('sorcerer_bolt')){line('魔法：攻撃権＋マナ2で、盤上の任意のクリーチャー／王に2ダメージ');if(v.activeSide!==v.viewer)line('相手の手番です。');else if(describePiece(p).attack.state==='spent')line('攻撃済みのため魔法は使用できません。');else if(describePiece(p).attack.state==='blocked')line(describePiece(p).attack.label+'。魔法の可否は能力ボタンに反映されます。');else if(v.players[v.viewer].mana<2)line(`必要マナ 2 / 現在 ${v.players[v.viewer].mana}：マナ不足のため使用不可`);}
    const abilities=v.options.filter(o=>o.action.type==='activate_ability'&&o.action.sourceInstanceId===p.sourceInstanceId);const healing=abilities.some(o=>o.action.abilityId==='heal');
    if(p.side===v.viewer&&D[p.type]?.abilities?.includes('heal')){
@@ -74,19 +80,35 @@
      const b=button(mode==='heal'?'対象選択を取消':'回復を使う（0マナ）',()=>{mode=mode==='heal'?'combat':'heal';target=null;render(state);},!usable());
      b.className='useCardButton';actions.append(b);
      if(mode==='heal')line('自軍王または回復できる自軍クリーチャーを選んでください。');
-    }else line(v.activeSide!==v.viewer?'自分の手番に使用できます。':p.m||p.a?'移動権と攻撃権が両方必要です。':'現在、回復を使用できません。');
+    }else line(silenced?N.silenceReason:v.activeSide!==v.viewer?'自分の手番に使用できます。':p.m||p.a?'移動権と攻撃権が両方必要です。':'現在、回復を使用できません。');
    }
-   if(p.side===v.viewer)for(const id of ['fortune_draw','generate_golem','wind_push']){
+   if(p.side===v.viewer)for(const id of C.activatedAbilities(p,D).filter(a=>a==='fortune_draw'||N.paidAbilitySelection(a))){
     if(!d.abilities?.includes(id))continue;
     const available=abilities.find(o=>o.action.abilityId===id),selection=N.paidAbilitySelection(id);
-    if(!available){line(N.paidAbilityReason(id,p,v.activeSide===v.viewer,v.players[v.viewer].mana));continue;}
+    if(!available){line(N.paidAbilityReason(id,p,v.activeSide===v.viewer,v.players[v.viewer].mana,silenced));continue;}
     const selecting=mode===id;
     const b=button(selection?(selecting?selection.cancel:selection.use):'占いを使う（2マナ）',()=>{
      if(!selection){choose(available);return;}
      mode=selecting?'combat':id;target=null;render(state);
     },!usable());
     b.className='useCardButton';actions.append(b);
-    if(selecting&&selection)line(selection.guide);
+    if(selecting&&selection){
+     if(!N.enchantmentAbility(id))line(selection.guide);
+     else if(target){
+      const selected=N.abilityEffectOptions(abilities.filter(o=>o.action.abilityId===id&&target(o.action)).map(o=>o.action),v.enchantments,v.board,v.viewer);
+      if(selected[0])line(selected[0].label+'：色の付いた移動先を選んでください。');
+     }else{
+      line(selection.guide);
+      const options=abilities.filter(o=>o.action.abilityId===id);
+      for(const effect of N.abilityEffectOptions(options.map(o=>o.action),v.enchantments,v.board,v.viewer)){
+       const b=button(effect.label,()=>{
+        if(id==='remove_enchantment')choose(options.find(o=>o.action.effectId===effect.id));
+        else {target=a=>a.effectId===effect.id;render(state);}
+       },!usable());
+       b.className='useCardButton';actions.append(b);
+      }
+     }
+    }
    }
    if(abilities.some(o=>o.action.abilityId==='sorcerer_bolt')){const b=button(mode==='ability'?'魔法の選択を解除':'魔法を使用',()=>{mode=mode==='ability'?'combat':'ability';target=null;render(state);},!usable());b.id='useAbility';b.className='useCardButton';actions.append(b);}
   }
@@ -170,6 +192,7 @@
   $('showEffects').onclick=()=>{clear();selected={kind:'effects'};render(state);};
   const opts=options(),board=$('board'),combat=enabled&&selected?.kind==='piece'&&mode==='combat'&&v.board[selected.cell]?.side===v.viewer?C.queryCombat(v,selected.cell,v.activeSide,D):null;board.replaceChildren();for(let i=0;i<25;i++){const k=v.viewer==='p'?i:24-i,p=v.board[k],e=button('',()=>cell(k),!enabled);e.className='cell';e.dataset.cell=k;e.setAttribute('aria-label',(Math.floor(k/5)+1)+'行'+(k%5+1)+'列'+(p?' '+p.type+' HP '+p.hp+' ATK '+v.power[k]:''));e.setAttribute('aria-disabled',String(!enabled));
    if(selected?.kind==='piece'&&selected.cell===k&&p?.side===v.viewer)e.classList.add('selected');const at=enabled?opts.filter(o=>atCell(o.action,k,v)):[],move=at.some(o=>o.action.type==='move'),attack=at.some(o=>['attack_creature','activate_ability'].includes(o.action.type));if(at.length)e.classList.add('legal');const previewMove=!!combat?.moves.includes(k),previewAttack=!!combat?.attackRange.includes(k);if(previewMove||previewAttack)e.classList.add(previewMove&&previewAttack?'bothTarget':previewMove?'moveTarget':'attackTarget');else if(at.length)e.classList.add(move&&attack?'bothTarget':move?'moveTarget':attack?'attackTarget':at.some(o=>['summon','chooseTokenCell','chooseGuardian'].includes(o.action.type))?'summonTarget':'spellTarget');
+   if(combat?.targets.includes(k)){const forecast=C.forecastAttack(v,selected.cell,k,D);if(forecast)e.title='通常攻撃 ATK '+forecast.attack+' / 肩代わり前 '+forecast.damage;}
    if(v.enchantments.some(x=>x.cardId==='マイン'&&x.owner===v.viewer&&x.target?.k===k))e.classList.add('mineCell','ownMine');if(v.enchantments.some(x=>x.target?.k===k))e.classList.add('cellEnchanted');board.append(e);
   }
   const hand=$('hand'),handScroll=hand.scrollLeft;hand.replaceChildren();for(const card of v.ownHand){const d=D[card.cardId],e=button('',()=>pickCard(card),!enabled||!!v.choice);e.className='card'+(d.type==='spell'?' spell':d.type==='enchant'?' enchant':'')+(selected?.id===card.instanceId?' selected':'');e.dataset.card=card.cardId;e.dataset.instance=card.instanceId;e.innerHTML=N.cardHTML(card.cardId,d,{spell:d.type==='spell',enchant:d.type==='enchant',text:d.description});hand.append(e);}
