@@ -44,13 +44,13 @@ return {INVITE_PREFIX,PROTOCOL,randomCode,roomToken,parseInvite,versions,sameVer
 (function(root,factory){const api=factory(typeof module==='object'&&module.exports?require('../p2-b2/session.js'):root.B2Protocol,typeof module==='object'&&module.exports?require('../../core/deck-validation.cjs').create:root.B2Runtime.deckValidationFactory);if(typeof module==='object'&&module.exports)module.exports=api;else root.B2Protocol=root.B4Match=api;})(globalThis,function(Invite,DeckFactory){
 'use strict';
 const PROTOCOL='card-tactics-b4-match-v1',INVITE_PREFIX='card-tactics-b4-v1-',clone=x=>JSON.parse(JSON.stringify(x)),plain=x=>!!x&&typeof x==='object'&&!Array.isArray(x)&&Object.getPrototypeOf(x)===Object.prototype,exact=(x,keys)=>plain(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k)),id=x=>typeof x==='string'&&/^[A-Za-z0-9._:-]{1,100}$/.test(x);
-const ACTIONS=['summon','move','attack_creature','attack_king','play_spell','play_enchant','end_turn','chooseTokenCell','choosePromotion','chooseAdvanceDraw','chooseEffectCell','chooseGuardian','activate_ability','surrender'];
-function normalGame({Core,definitions,random,seed,matchId,coin,decks,hostDeck,guestDeck}){
+const ACTIONS=['charge_mana','summon','move','attack_creature','attack_king','play_spell','play_enchant','end_turn','chooseTokenCell','choosePromotion','chooseAdvanceDraw','chooseEffectCell','chooseGuardian','activate_ability','surrender'];
+function normalGame({Core,definitions,random,seed,matchId,coin,decks,hostDeck,guestDeck,attributeMana=false}){
  const holder={rngState:seed>>>0};const hostSide=(coin??(random(holder)<.5))?'p':'c';
  const standard=Object.entries(definitions).filter(([,d])=>(d.deckType||'normal')==='normal').flatMap(([name,d])=>Array(d.deckCount||0).fill(name));if(standard.length!==40)throw Error('STANDARD_DECK_SIZE');
  const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(random(holder)*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
  const perSide=decks||{[hostSide]:hostDeck||standard,[hostSide==='p'?'c':'p']:guestDeck||standard};const prepared={p:shuffle(perSide.p),c:shuffle(perSide.c)};
- return {state:Core.createGame({decks:prepared,advanceRewards:true,serverData:{matchId,rngState:holder.rngState}}),assignment:{host:hostSide,guest:hostSide==='p'?'c':'p',first:'p'}};
+ return {state:Core.createGame({decks:prepared,attributeMana,advanceRewards:true,serverData:{matchId,rngState:holder.rngState}}),assignment:{host:hostSide,guest:hostSide==='p'?'c':'p',first:'p'}};
 }
 function choices(Core,state,side,defs){
  if(state.server.gameOver)return [];
@@ -62,6 +62,9 @@ function choices(Core,state,side,defs){
  else if(pc){if(pc.side===side)for(const accept of [true,false])add({type:'choosePromotion',side,accept});}
  else if(ps){if(ps.side===side)for(const to of ps.choices)add({type:'chooseTokenCell',side,to});}
  else if(Core.combatInputAllowed(state,side)){
+  if(Core.attributeMana?.canCharge(state.players[side]))
+   for(const {cardId,instanceId} of state.private[side].hand)
+    if(Core.attributeMana.colorOf(cardId))add({type:'charge_mana',side,instanceId,cardId});
   Core.legalCombatActions(state,side,defs).forEach(add);
   for(const card of state.private[side].hand){const q=Core.queryCard(state,side,card,defs);if(q.stage==='source')for(const source of q.choices)Core.queryCard(state,side,{...card,sourceInstanceId:source.target.instanceId},defs).choices.forEach(add);
    else if(card.cardId==='解呪')for(const a of q.choices)Core.queryCard(state,side,{...card,target:a.target},defs).choices.forEach(add);
@@ -72,23 +75,38 @@ function choices(Core,state,side,defs){
  }
  add({type:'surrender',side});return [...new Map(out.map(a=>[JSON.stringify(a),a])).values()];
 }
+// One base choice travels over the wire. Both clients derive the suffix from
+// the same ordered Core allocations. The host resolves it again at commit.
+function variants(Core,state,side,defs,option){
+ const p=state.players[side],a=option.action,M=Core.attributeMana;
+ if(!p.attributeMana)return [option];
+ const card=['summon','play_spell','play_enchant'].includes(a.type);
+ const rule=card?M.requirement(a.cardId,defs[a.cardId]):undefined;
+ const cost=card?rule.cost:Core.flexManaCost(state,a,defs);
+ if(!cost)return [option];
+ return M.options(p,cost,rule).map((payment,i)=>({
+  choiceId:option.choiceId+'.'+i,action:{...a,payment}
+ }));
+}
 function safeAction(a){const b={};for(const k of ['type','cardId','instanceId','from','to','abilityId','sourceInstanceId','accept','effectId'])if(Object.hasOwn(a,k)&&a[k]!==undefined)b[k]=a[k];if(a.target){b.target={};for(const k of ['kind','side','instanceId','k'])if(Object.hasOwn(a.target,k))b.target[k]=a.target[k];}return b;}
 function validCommand(v){let size;try{size=JSON.stringify(v).length;}catch{return false;}return size<=4096&&exact(v,['type','matchId','actionId','expectedRevision','choiceId'])&&v.type==='command'&&id(v.matchId)&&id(v.actionId)&&Number.isSafeInteger(v.expectedRevision)&&v.expectedRevision>=0&&id(v.choiceId);}
 function reject(code,v){return {type:'reject',code,actionId:id(v?.actionId)?v.actionId:null};}
 function deckRules(definitions){return DeckFactory(Object.fromEntries(Object.entries(definitions).map(([k,d])=>[k,{...d,deckType:d.deckType||'normal'}])));}
 function createHost({Core,definitions,versions,state:config}){
  let state=null,assignment=null,initializations=0,bound=null,stopped=false,paused=false,accepted=0,pending=new Map(),receipts=new Map(),outcomes=[];const token=config.token,rules=deckRules(definitions);let guestDeck=null;const maps={p:new Map(),c:new Map()};
- function initialize(){if(state)return;const created=config.fixture?config.fixture():normalGame({Core,definitions,...config,guestDeck});state=created.state;assignment=created.assignment;initializations++;}
+ function initialize(){if(state)return;const created=config.fixture?config.fixture():normalGame({Core,definitions,...config,guestDeck,attributeMana:versions.protocol.startsWith('ct-attribute-')});state=created.state;assignment=created.assignment;initializations++;}
  function options(side){maps[side].clear();return choices(Core,state,side,definitions).map((a,i)=>{const choiceId='r'+state.revision+':'+side+':'+i;maps[side].set(choiceId,a);return {choiceId,action:safeAction(a)};});}
  function view(role='host'){
   if(!state)return null;const side=assignment[role],v=Core.getPlayerView(state,side),choice=state.server.pendingChoice,tokenChoice=state.server.pendingSummon;
   return {...v,surrenderPending:!!state.server.pendingSurrenders?.some(q=>q.side===side),power:state.board.map(p=>p?Core.powerForPiece(state,p,definitions)?.total:null),viewer:side,assignment:{...assignment},options:options(side),choice:choice?.type==='advanceDraw'?{kind:choice.side===side?'advanceDraw':'advanceDrawWait',side:choice.side,instanceId:choice.instanceId,cell:choice.cell}:choice?.type==='guardian'?(choice.side===side?{kind:'guardian',cell:choice.cell,cells:choice.choices.slice()}:{kind:'guardianWait'}):choice?.type==='promotion'?{kind:'promotion',side:choice.side,cell:choice.cell,from:choice.from,to:choice.to}:choice?.type==='effectMove'&&choice.side===side?{kind:'effectMove',cells:Core.queryEffectChoices(state,side).map(a=>a.to),cardId:choice.cardId}:tokenChoice?.side===side?{kind:'token',cells:tokenChoice.choices.slice(),...(tokenChoice.tokenId?{tokenId:tokenChoice.tokenId}:{})}:tokenChoice?{kind:'tokenWait'}:null,outcome:state.server.gameOver?{winner:state.server.winner??null,draw:!!state.server.draw,reason:outcomes.findLast(e=>e.type==='game:over')?.reason||'GAME_OVER'}:null};
  }
  const snapshot=(events=[],actionId=null)=>({type:'snapshot',matchId:state.server.matchId,view:view('guest'),events:Core.projectEvents(events,assignment.guest),actionId});
- function hello(key,v){let bytes;try{bytes=JSON.stringify(v).length;}catch{return reject('MALFORMED',v);}if(bytes>16384)return reject('MALFORMED',v);if(stopped)return reject('SESSION_STOPPED',v);if(v?.type==='hello'&&Invite.versions(v.versions)&&!Invite.sameVersions(v.versions,versions))return reject('VERSION_MISMATCH',v);if(!exact(v,['type','versions','roomToken','deck'])||v.type!=='hello'||!Invite.versions(v.versions)||(v.roomToken!==null&&!/^[a-f0-9]{32}$/.test(v.roomToken)))return reject('MALFORMED',v);if(!Array.isArray(v.deck)||v.deck.length!==40||v.deck.some(c=>typeof c!=='string'||!rules.defaultCounts().hasOwnProperty(c))||!rules.valid(Object.fromEntries([...new Set(v.deck)].map(c=>[c,v.deck.filter(x=>x===c).length]))))return reject('INVALID_DECK',v);if(v.roomToken!==null&&v.roomToken!==token)return reject('INVITE_EXPIRED',v);if(bound)return reject(bound===key?'ALREADY_CONNECTED':'ROOM_FULL',v);if(pending.has(key))return reject('ALREADY_PENDING',v);if(pending.size>=2)return reject('QUEUE_FULL',v);pending.set(key,{expires:Date.now()+60000,deck:clone(v.deck)});return {type:'pending',expiresIn:60000};}
+ function hello(key,v){let bytes;try{bytes=JSON.stringify(v).length;}catch{return reject('MALFORMED',v);}if(bytes>16384)return reject('MALFORMED',v);if(stopped)return reject('SESSION_STOPPED',v);if(v?.type==='hello'&&Invite.versions(v.versions)&&!Invite.sameVersions(v.versions,versions))return reject('VERSION_MISMATCH',v);if(!exact(v,['type','versions','roomToken','deck'])||v.type!=='hello'||!Invite.versions(v.versions)||(v.roomToken!==null&&!/^[a-f0-9]{32}$/.test(v.roomToken)))return reject('MALFORMED',v);if(!Array.isArray(v.deck)||v.deck.length!==40||v.deck.some(c=>versions.protocol.startsWith('ct-attribute-')&&!Core.attributeMana.colorOf(c)||typeof c!=='string'||!rules.defaultCounts().hasOwnProperty(c))||!rules.valid(Object.fromEntries([...new Set(v.deck)].map(c=>[c,v.deck.filter(x=>x===c).length]))))return reject('INVALID_DECK',v);if(v.roomToken!==null&&v.roomToken!==token)return reject('INVITE_EXPIRED',v);if(bound)return reject(bound===key?'ALREADY_CONNECTED':'ROOM_FULL',v);if(pending.has(key))return reject('ALREADY_PENDING',v);if(pending.size>=2)return reject('QUEUE_FULL',v);pending.set(key,{expires:Date.now()+60000,deck:clone(v.deck)});return {type:'pending',expiresIn:60000};}
  function approve(key){if(stopped)return reject('SESSION_STOPPED');if(!pending.has(key))return reject('NO_PENDING');const item=pending.get(key);pending.delete(key);if(Date.now()>=item.expires)return reject('APPROVAL_EXPIRED');if(bound)return reject('ROOM_FULL');guestDeck=item.deck;initialize();bound=key;return {type:'welcome',versions:{...versions},matchId:state.server.matchId,side:assignment.guest,view:view('guest'),events:[]};}
  function apply(role,v){if(paused)return reject('SESSION_PAUSED',v);if(stopped)return reject('SESSION_STOPPED',v);if(!bound)return reject('NOT_CONNECTED',v);if(v?.type==='undo')return reject(exact(v,['type'])?'UNDO_DISABLED':'MALFORMED',v);if(!validCommand(v))return reject('MALFORMED',v);const side=assignment[role];if(v.matchId!==state.server.matchId)return reject('WRONG_MATCH',v);if(state.server.processedActionIds?.includes(side+':'+v.actionId))return reject('DUPLICATE_ACTION',v);if(v.expectedRevision!==state.revision)return reject('STALE_REVISION',v);if(state.server.gameOver)return reject('GAME_OVER',v);
-  options(side);const action=maps[side].get(v.choiceId);if(!action)return reject('INVALID_CHOICE',v);const result=Core.execute(state,{matchId:v.matchId,actionId:v.actionId,expectedRevision:v.expectedRevision,action},side,definitions);if(!result.ok)return reject(/^[A-Z0-9_]+$/.test(result.code)?result.code:'CORE_REJECTED',v);state=result.state;accepted++;outcomes.push(...result.events.filter(e=>e.type==='game:over'));return snapshot(result.events,v.actionId);
+  options(side);const base=v.choiceId.split('.')[0],item=maps[side].get(base);
+  const action=item&&variants(Core,state,side,definitions,{choiceId:base,action:item}).find(o=>o.choiceId===v.choiceId)?.action;
+  if(!action)return reject('INVALID_CHOICE',v);const result=Core.execute(state,{matchId:v.matchId,actionId:v.actionId,expectedRevision:v.expectedRevision,action},side,definitions);if(!result.ok)return reject(/^[A-Z0-9_]+$/.test(result.code)?result.code:'CORE_REJECTED',v);state=result.state;accepted++;outcomes.push(...result.events.filter(e=>e.type==='game:over'));return snapshot(result.events,v.actionId);
  }
  return {hello,approve,local:v=>apply('host',v),receive:(key,v)=>{if(key!==bound)return reject('UNBOUND_CONNECTION',v);const result=apply('guest',v);if(validCommand(v)&&v.matchId===state?.server.matchId&&result.type==='reject')receipts.set(v.actionId,'REJECTED');return result;},deny(key,code='DECLINED'){pending.delete(key);return reject(code);},clearPending(){if(stopped||bound)return false;pending.clear();return true;},view:()=>view('host'),snapshot:()=>state?snapshot():null,pause(){if(state&&!stopped)paused=true;},resume(key){if(stopped||!state)return false;bound=key;paused=false;return true;},receipt(actionId){return actionId&&state?.server.processedActionIds?.includes(assignment.guest+':'+actionId)?'APPLIED':receipts.get(actionId)||'NOT_RECEIVED';},stop(){stopped=true;bound=null;pending.clear();},get accepted(){return accepted;},get initializations(){return initializations;}};
 }
@@ -114,6 +132,18 @@ function validEvent(e){return plain(e)&&Object.hasOwn(EVENT_KEYS,e.type)&&Object
  (!['creature:healed','king:healed'].includes(e.type)||Number.isSafeInteger(e.amount)&&e.amount>0&&Number.isSafeInteger(e.hp)&&e.hp>=e.amount&&
   (e.type==='king:healed'?['p','c'].includes(e.side):id(e.instanceId)&&Number.isInteger(e.cell)&&e.cell>=0&&e.cell<25))&&
  (e.type!=='creature:damaged'||Number.isInteger(e.cell)&&e.cell>=0&&e.cell<25&&Number.isSafeInteger(e.amount)&&(e.amount>0||e.selfInflicted===true));}
-function validateHost(v,expected,matchId,revision=-1){let size;try{size=JSON.stringify(v).length;}catch{return 'MALFORMED';}if(size>2097152)return 'MALFORMED';if(!plain(v))return 'MALFORMED';if(v.type==='reject'||v.type==='pending')return Invite.validateHost(v,expected,matchId,revision);const welcome=v.type==='welcome';if(!welcome&&v.type!=='snapshot')return 'UNKNOWN_MESSAGE';if(!exact(v,welcome?['type','versions','matchId','side','view','events']:['type','matchId','view','events','actionId'])&&!(welcome&&exact(v,['type','versions','matchId','side','view','events','resume'])&&exact(v.resume,['secret','guestId'])&&/^[a-f0-9]{64}$/.test(v.resume.secret)&&id(v.resume.guestId)))return 'MALFORMED';if(welcome&&(!Invite.sameVersions(v.versions,expected)||v.side!==v.view?.viewer||v.side!==v.view?.assignment?.guest))return 'VERSION_MISMATCH';if(!id(v.matchId)||matchId&&v.matchId!==matchId)return 'WRONG_MATCH';if(!validView(v.view)||!Array.isArray(v.events)||v.events.some(e=>!validEvent(e))||!welcome&&!(v.actionId===null||id(v.actionId)))return 'MALFORMED';return v.view.revision<revision?'OLD_SNAPSHOT':null;}
-return {...Invite,PROTOCOL,INVITE_PREFIX,ACTIONS,deckRules,normalGame,choices,safeAction,validCommand,validView,createHost,validateHost,sharedView:clone};
+function modeMatches(view,expected){
+ const attr=expected?.protocol?.startsWith('ct-attribute-')===true;
+ if(!attr)return !view.players.p.attributeMana&&!view.players.c.attributeMana&&!view.options.some(o=>o.action.type==='charge_mana');
+ const pool=x=>exact(x,['red','blue','neutral'])&&Object.values(x).every(n=>Number.isInteger(n)&&n>=0&&n<=10);
+ const sum=x=>x.red+x.blue+x.neutral;
+ return ['p','c'].every(side=>{
+  const p=view.players[side],m=p.attributeMana;
+  return exact(m,['total','available','used','cards'])&&pool(m.total)&&pool(m.available)&&typeof m.used==='boolean'
+   &&sum(m.total)===p.maxMana&&sum(m.available)===p.mana&&p.maxMana<=10&&p.mana<=10
+   &&Array.isArray(m.cards)&&m.cards.length<=10&&m.cards.every(c=>id(c.instanceId)&&typeof c.cardId==='string');
+ });
+}
+function validateHost(v,expected,matchId,revision=-1){let size;try{size=JSON.stringify(v).length;}catch{return 'MALFORMED';}if(size>2097152)return 'MALFORMED';if(!plain(v))return 'MALFORMED';if(v.type==='reject'||v.type==='pending')return Invite.validateHost(v,expected,matchId,revision);const welcome=v.type==='welcome';if(!welcome&&v.type!=='snapshot')return 'UNKNOWN_MESSAGE';if(!exact(v,welcome?['type','versions','matchId','side','view','events']:['type','matchId','view','events','actionId'])&&!(welcome&&exact(v,['type','versions','matchId','side','view','events','resume'])&&exact(v.resume,['secret','guestId'])&&/^[a-f0-9]{64}$/.test(v.resume.secret)&&id(v.resume.guestId)))return 'MALFORMED';if(welcome&&(!Invite.sameVersions(v.versions,expected)||v.side!==v.view?.viewer||v.side!==v.view?.assignment?.guest))return 'VERSION_MISMATCH';if(!id(v.matchId)||matchId&&v.matchId!==matchId)return 'WRONG_MATCH';if(!validView(v.view)||!modeMatches(v.view,expected)||!Array.isArray(v.events)||v.events.some(e=>!validEvent(e))||!welcome&&!(v.actionId===null||id(v.actionId)))return 'MALFORMED';return v.view.revision<revision?'OLD_SNAPSHOT':null;}
+return {...Invite,PROTOCOL,INVITE_PREFIX,ACTIONS,variants,deckRules,normalGame,choices,safeAction,validCommand,validView,createHost,validateHost,sharedView:clone};
 });

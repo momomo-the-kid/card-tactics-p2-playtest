@@ -25,9 +25,13 @@
 
  function button(text,fn,disabled=false){const b=document.createElement('button');b.type='button';b.textContent=text;b.disabled=disabled;b.onclick=fn;return b;}
  function detailScope(){return JSON.stringify([state?.view?.revision,selected,source,mode,state?.status,state?.inFlight]);}
- function choose(o){if(o&&usable()){const result=B3Poc.choose(o.choiceId);if(result&&!result.ok){N.setNotice('操作を確定できませんでした：'+result.code,detailScope());renderInfo();}}}
+ function choose(o){if(o&&usable()){
+  const v=state.view;
+  OnlineMana.confirm(v,o,item=>{
+   if(!usable()||state.view.revision!==v.revision||!state.view.options.some(x=>x.choiceId===o.choiceId))return;
+   const result=B3Poc.choose(item.choiceId);if(result&&!result.ok){N.setNotice('操作を確定できませんでした：'+result.code,detailScope());renderInfo();}});}}
  function belongs(o,v){const a=o.action;if(v.choice)return ['chooseTokenCell','chooseEffectCell','chooseGuardian'].includes(a.type);if(!selected)return false;
-  if(selected.kind==='card')return a.instanceId===selected.id;
+  if(selected.kind==='card')return a.type!=='charge_mana'&&a.instanceId===selected.id;
   if(selected.kind==='piece')return v.board[selected.cell]?.side===v.viewer&&(a.from===selected.cell||a.sourceInstanceId===v.board[selected.cell]?.sourceInstanceId)&&((mode==='heal'||N.paidAbilitySelection(mode))?a.abilityId===mode:mode==='ability'?a.type==='activate_ability'&&a.abilityId==='sorcerer_bolt':['move','attack_creature','attack_king'].includes(a.type));
   return selected.kind==='king'&&selected.side===v.viewer&&a.abilityId===(mode==='wind'?'royal_wind':mode==='ability'?'awaken_attack':null);
  }
@@ -127,6 +131,11 @@
   else if(selected?.kind==='effect-detail'){const e=v.enchantments.find(e=>String(e.instanceId)===String(selected.id)&&e.target?.kind==='global');info.innerHTML=N.globalDetailHTML(e,D[e?.cardId],D[e?.cardId]?.description);}
   else if(selected?.kind==='cell'){title(N.boardPosition(selected.cell,v.viewer));if(!v.enchantments.some(e=>e.target?.k===selected.cell))line('確認できるエンチャントはありません。');for(const e of v.enchantments.filter(e=>e.target?.k===selected.cell)){line(e.cardId+' 残り'+e.remainingTurns+'ターン');description(e.cardId);}}
 
+  if(OnlineMana.active&&selected?.kind==='card'&&!v.choice){
+   line(OnlineMana.cost(selected.cardId));
+   const charge=v.options.find(o=>o.action.type==='charge_mana'&&o.action.instanceId===selected.id);
+   if(charge)addChoice(actions,charge,'マナにする');
+  }
   for(const o of options()){const a=o.action;
    if(target&&selected?.cardId==='解呪')addChoice(actions,o,effectName(a));
    else if(a.target?.kind==='global'||!a.target&&a.type==='play_spell'){
@@ -172,7 +181,7 @@
 
  function render(current){const priorState=state,priorView=state?.view;
   if(priorView&&current.view?.revision!==priorView.revision&&!awaitingGuardian(priorView))presentationBefore=priorView;
-  state=current;globalThis.CardTacticsBGM?.setActive(!!current.view&&!current.view.gameOver&&!current.aborted);renderRequestStatus();const waiting=!!current.waitingRecovery;$('recoveryExit').hidden=!waiting;if(!waiting&&$('recoveryExitDialog').open)$('recoveryExitDialog').close();const v=current.view;$('match').hidden=!v;document.body.classList.toggle('online-playing',!!v);if(!v){$('turnIndicator').hidden=true;$('settingsOverlay').classList.remove('show');$('settingsOverlay').setAttribute('aria-hidden','true');clear();N.clear();$('overlay').classList.remove('show');lastRevision=null;lastStatus=null;hadMatch=false;if($('surrenderDialog').open)$('surrenderDialog').close();for(const id of ['board','pieceOverlay','hand','actions','infoContent','result'])$(id).replaceChildren();$('matchStatus').textContent='';$('log').replaceChildren();presentedRevision=-1;hitEffects.clear();clearTimeout(hitCleanup);hitCleanup=null;presentationBefore=null;renderedRevision=null;return;}
+  state=current;globalThis.CardTacticsBGM?.setActive(!!current.view&&!current.view.gameOver&&!current.aborted);renderRequestStatus();const waiting=!!current.waitingRecovery;$('recoveryExit').hidden=!waiting;if(!waiting&&$('recoveryExitDialog').open)$('recoveryExitDialog').close();const v=current.view;OnlineMana.sync(current);$('match').hidden=!v;document.body.classList.toggle('online-playing',!!v);if(!v){$('turnIndicator').hidden=true;$('settingsOverlay').classList.remove('show');$('settingsOverlay').setAttribute('aria-hidden','true');clear();N.clear();$('overlay').classList.remove('show');lastRevision=null;lastStatus=null;hadMatch=false;if($('surrenderDialog').open)$('surrenderDialog').close();for(const id of ['board','pieceOverlay','hand','actions','infoContent','result'])$(id).replaceChildren();$('matchStatus').textContent='';$('log').replaceChildren();presentedRevision=-1;hitEffects.clear();clearTimeout(hitCleanup);hitCleanup=null;presentationBefore=null;renderedRevision=null;return;}
   syncTurnPresentation(current,priorState,v,priorView);
   if(!hadMatch){
    N.startPlayPresentation();$('connectionPanel').open=false;hadMatch=true;
@@ -205,7 +214,7 @@
    if(combat?.targets.includes(k)){const forecast=C.forecastAttack(v,selected.cell,k,D);if(forecast)e.title='通常攻撃 ATK '+forecast.attack+' / 肩代わり前 '+forecast.damage;}
    if(v.enchantments.some(x=>x.cardId==='マイン'&&x.owner===v.viewer&&x.target?.k===k))e.classList.add('mineCell','ownMine');if(v.enchantments.some(x=>x.target?.k===k))e.classList.add('cellEnchanted');board.append(e);
   }
-  const hand=$('hand'),handScroll=hand.scrollLeft;hand.replaceChildren();for(const card of v.ownHand){const d=D[card.cardId],e=button('',()=>pickCard(card),!enabled||!!v.choice);e.className='card'+(d.type==='spell'?' spell':d.type==='enchant'?' enchant':'')+(selected?.id===card.instanceId?' selected':'');e.dataset.card=card.cardId;e.dataset.instance=card.instanceId;e.innerHTML=N.cardHTML(card.cardId,d,{spell:d.type==='spell',enchant:d.type==='enchant',text:d.description});hand.append(e);}
+  const hand=$('hand'),handScroll=hand.scrollLeft;hand.replaceChildren();for(const card of v.ownHand){const d=D[card.cardId],e=button('',()=>pickCard(card),!enabled||!!v.choice);e.className='card'+(d.type==='spell'?' spell':d.type==='enchant'?' enchant':'')+(selected?.id===card.instanceId?' selected':'');e.dataset.card=card.cardId;e.dataset.instance=card.instanceId;e.innerHTML=N.cardHTML(card.cardId,d,{spell:d.type==='spell',enchant:d.type==='enchant',text:d.description});if(OnlineMana.active)e.querySelector('.cost').textContent=OnlineMana.cost(card.cardId);hand.append(e);}
   hand.scrollLeft=handScroll;updateHandScroll();N.renderTurn({activeSide:v.activeSide,viewer:v.viewer,paused:current.status!=='connected'||v.surrenderPending,ended:v.gameOver||current.aborted});
 
   $('matchStatus').textContent=['match-recovering','resyncing'].includes(current.status)?$('recovery').textContent:current.aborted?'復帰期限到達・勝敗なし中止':v.surrenderPending?'投了要求を受け付けました。安全な処理境界で結果を確定します。':'';
