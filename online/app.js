@@ -106,7 +106,15 @@
   diagnostic(event,{errorType:error},conn);for(const channel of connections)if(channel!==conn)diagnostic('transport-state',{},channel);
   if(recovery){recoveryFailure(error==='unavailable-id'?'RECOVERY_ID_TAKEN':code);return;}
   if(sessionFailed)return;
-  if(role==='host'&&!everConnected&&host&&room&&['waiting','approval'].includes(status)&&(['network','socket-error','socket-closed'].includes(error)||['SIGNALING_DISCONNECTED','PEER_CLOSED'].includes(code))){startRecovery();return;}
+  const signalingOnly=['network','socket-error','socket-closed'].includes(error)||['SIGNALING_DISCONNECTED','PEER_CLOSED'].includes(code);
+  // A mobile guest may lose only the signaling socket while switching apps
+  // to compare codes. Keep the same pending channel and original timeout.
+  // Welcome still requires approval and the original guest ID. Once joined,
+  // normal match maintenance reconnects signaling. No pre-match peer swap.
+  if(role==='guest'&&!everConnected&&status==='approval'&&signalingOnly&&liveChannel()){
+   signaling='lost';update();return;
+  }
+  if(role==='host'&&!everConnected&&host&&room&&['waiting','approval'].includes(status)&&signalingOnly){startRecovery();return;}
   sessionFailed=true;signaling=everConnected?'lost':status==='signaling'?'failed':'lost';invalidateInvite();pending.clear();host?.stop();state(everConnected?'disconnected':role==='guest'||status==='signaling'?'failed':'lost',code);
  }
  function isolateWaiting(){epoch++;clearBindings();for(const channel of connections){channel.close();channel.removeAllListeners();}connections.clear();conn=null;pending.clear();host?.clearPending();$('comparison').textContent='';}
