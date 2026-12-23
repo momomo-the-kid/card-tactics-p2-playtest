@@ -182,9 +182,14 @@
  function render(current){const priorState=state,priorView=state?.view;
   if(priorView&&current.view?.revision!==priorView.revision&&!awaitingGuardian(priorView))presentationBefore=priorView;
   state=current;globalThis.CardTacticsBGM?.setActive(!!current.view&&!current.view.gameOver&&!current.aborted);renderRequestStatus();const waiting=!!current.waitingRecovery;$('recoveryExit').hidden=!waiting;if(!waiting&&$('recoveryExitDialog').open)$('recoveryExitDialog').close();const v=current.view;OnlineMana.sync(current);$('match').hidden=!v;document.body.classList.toggle('online-playing',!!v);if(!v){$('turnIndicator').hidden=true;$('settingsOverlay').classList.remove('show');$('settingsOverlay').setAttribute('aria-hidden','true');clear();N.clear();$('overlay').classList.remove('show');lastRevision=null;lastStatus=null;hadMatch=false;if($('surrenderDialog').open)$('surrenderDialog').close();for(const id of ['board','pieceOverlay','hand','actions','infoContent','result'])$(id).replaceChildren();$('matchStatus').textContent='';$('log').replaceChildren();presentedRevision=-1;hitEffects.clear();clearTimeout(hitCleanup);hitCleanup=null;presentationBefore=null;renderedRevision=null;return;}
+  if(!hadMatch){
+   $('connectionPanel').open=false;
+   $('diagnosticsPanel').open=false;
+   window.scrollTo(0,0);
+  }
   syncTurnPresentation(current,priorState,v,priorView);
   if(!hadMatch){
-   N.startPlayPresentation();$('connectionPanel').open=false;hadMatch=true;
+   N.startPlayPresentation();hadMatch=true;
    if(v.revision===0)N.presentBattleAction([{type:'turn:started',side:v.activeSide}],
     {viewer:v.viewer,activeSide:v.activeSide,turn:v.turn,definitions:D,revision:0,animate:false});
   }
@@ -202,7 +207,7 @@
   if(priorState?.status!=='connected'||current.status!=='connected')presentedRevision=Math.max(presentedRevision,v.revision);
   if(v.revision!==lastRevision||current.status!==lastStatus||current.inFlight||waiting)clear();lastRevision=v.revision;lastStatus=current.status;
   const enemy=opposite(v.viewer),own=v.players[v.viewer],other=v.players[enemy],enabled=usable();
-  $('assignment').textContent=(current.role==='host'?'ホスト':'ゲスト')+' / '+(v.viewer==='p'?'先攻（p）':'後攻（c）');$('turn').textContent='ターン '+v.turn+' / '+(v.activeSide===v.viewer?'あなたの手番':'相手の手番');CardResourceUI.render({enemyHand:v.players[enemy].handCount,ownDeck:own.deckCount,enemyDeck:other.deckCount});$('globalEnchantCount').textContent=v.enchantments.filter(e=>e.target?.kind==='global').length;
+  $('assignment').textContent='オンライン対戦';$('turn').textContent='ターン '+v.turn+' / '+(v.activeSide===v.viewer?'あなたの手番':'相手の手番')+'（'+(v.viewer==='p'?'あなたが先攻':'あなたが後攻')+'）';CardResourceUI.render({enemyHand:v.players[enemy].handCount,ownDeck:own.deckCount,enemyDeck:other.deckCount});$('globalEnchantCount').textContent=v.enchantments.filter(e=>e.target?.kind==='global').length;
   for(const [id,value]of Object.entries({ownHp:own.kingHp,enemyHp:other.kingHp,ownMana:own.mana+'/'+own.maxMana,enemyMana:other.mana+'/'+other.maxMana,ownGrave:own.graveyard.length,enemyGrave:other.graveyard.length}))$(id).textContent=value;
   $('ownKing').textContent='あなたの王 HP '+own.kingHp;$('enemyKing').textContent='相手の王 HP '+other.kingHp;
   for(const e of document.querySelectorAll('[data-king]')){const side=e.dataset.king==='own'?v.viewer:enemy;if(e.tagName==='BUTTON')e.disabled=!enabled;e.onclick=()=>king(side);e.classList.toggle('spellTarget',enabled&&options().some(o=>atKing(o.action,side)));e.classList.toggle('attackable',enabled&&options().some(o=>o.action.type==='attack_king'&&side===enemy));}

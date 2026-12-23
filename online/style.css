@@ -1245,7 +1245,16 @@ label{display:inline-flex;flex-direction:column;font-size:12px;max-width:100%}
 input,select,textarea{padding:7px;max-width:100%;box-sizing:border-box}
 #inviteLink{width:300px}textarea{width:100%}
 #match{padding:0;margin:0;background:none}
-#app{padding:0}
+/* The lobby and diagnostics never participate in a live match layout,
+   even if a browser restores an open details element on rotation. */
+body.online-playing main{max-width:none;padding:0}
+body.online-playing main>:is(#onlineHeader,#help,#lobbyTitle,#lobby,#connectionPanel,#qaNotice,#diagnosticsPanel){display:none}
+body.online-playing #matchNotices{position:fixed;z-index:5000;top:env(safe-area-inset-top,0px);left:50%;transform:translateX(-50%);width:min(440px,92vw);max-height:80dvh;overflow:auto}
+body.layout-landscape.online-playing #assignment{display:none}
+/* Avoid the shared fallback on the board side of a wide projected pedestal. */
+body.layout-landscape.view-left.online-playing .royalGrave.player{left:auto!important;right:2px}
+body.online-playing .handTitle{visibility:hidden}
+body.online-playing .appHeader #settingsButton{margin-left:auto}
 .cell{padding:0;border-radius:0;background-color:transparent;cursor:pointer;touch-action:manipulation}
 .hand .card{color:inherit;font-weight:normal;cursor:pointer;touch-action:manipulation}
 .card .name{font-weight:800}
@@ -1261,16 +1270,13 @@ input,select,textarea{padding:7px;max-width:100%;box-sizing:border-box}
 dialog{color:#eee;background:#243747;border:2px solid #aaa;border-radius:12px}
 a{color:#9cd4ff}
 #diagnosticLog{font-size:11px}
-.online-playing #lobby{display:none}
-.online-playing #connectionPanel{font-size:11px}
-.online-playing #help{display:none}
 @media(max-width:600px){#onlineHeader{font-size:11px}main{padding:6px}#app h1{white-space:normal}.status{font-size:8px}#actions .useCardButton{font-size:10px;padding:8px 3px}}
 
 .handScroller{position:relative;min-width:0;padding:0 27px}
 .handScrollButton{position:absolute;z-index:20;top:calc(50% - 18px);padding:7px 3px;min-width:25px;font-size:18px;background:#243747e6}
 #handScrollLeft{left:0}#handScrollRight{right:0}
 .handScrollButton:disabled{visibility:hidden}
-#lobbyTitle{margin:4px 0 8px}.online-playing #lobbyTitle{display:none}
+#lobbyTitle{margin:4px 0 8px}
 
 .appHeader{display:flex;align-items:center;justify-content:space-between;gap:8px}
 
