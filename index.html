@@ -790,6 +790,32 @@ body.tutorial-mode #app{padding-bottom:240px}
 .deckBaseStats{display:inline-flex;gap:.55em;white-space:nowrap;font-size:13px;font-weight:700;line-height:1.3;font-variant-numeric:tabular-nums}
 .deckBaseStats span:first-child{color:#ffda83}
 .deckBaseStats span:last-child{color:#ffabb2}
+dialog.handPicker {
+ margin:auto; color:#edf4ff; background:#141c2b; border:1px solid #546c8d;
+ border-radius:15px; box-shadow:0 12px 42px #0008; padding:0;
+ width:min(840px,calc(100vw - 20px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+ max-width:none; max-height:95vh;max-height:calc(100dvh - 12px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+ font:14px/1.4 system-ui,sans-serif;overflow:auto;
+}
+.handPicker::backdrop {background:#060b14c9}
+.handPicker .hpBody {margin:0;min-inline-size:0;border:0;padding:14px;display:flex;flex-direction:column;gap:10px;box-sizing:border-box;max-height:93vh;max-height:calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+.handPicker .hpInfo {text-align:center}
+.handPicker .hpTitle {font-size:clamp(15px,3.7vw,20px)}
+.handPicker .hpMeta,.handPicker .hpCard small {color:#9fccff;font-weight:650}
+.handPicker .hpHint {color:#f1d39b;font-size:13px}
+.handPicker .hpCards {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));overflow:auto;overscroll-behavior:contain;gap:7px;align-content:start;min-height:0}
+.handPicker .hpCard {display:block;position:relative;min-width:0;background:#222e41;color:inherit;text-align:left;border:1px solid #485971;border-radius:9px;padding:9px;font:inherit;white-space:normal;overflow-wrap:anywhere;height:auto;width:auto;box-sizing:border-box}
+.handPicker .hpCard small,.handPicker .hpCard span,.handPicker .hpCard strong {display:block}
+.handPicker .hpCard span {margin-top:4px;color:#d4dfef;font-size:13px}
+.handPicker .hpCard b {float:right;color:#ffdf90;padding-left:3px}
+.handPicker .hpCard[aria-pressed=true] {background:#3b3840;border-color:#ffd073;box-shadow:inset 0 0 0 1px #ffd073}
+.handPicker .hpCommands {display:flex;align-items:center;justify-content:center;gap:9px;flex:none}
+.handPicker .hpCommands button {background:#35455e;color:white;box-sizing:border-box;border:1px solid #6580a0;border-radius:9px;min-height:44px;height:auto;width:auto;padding:7px 12px;font:bold 14px system-ui;white-space:normal;touch-action:manipulation}
+.handPicker .hpCommands .hpCommit {background:#226db7;border-color:#79baff}
+.handPicker button:disabled {opacity:.48}
+.handPicker .hpProgress {white-space:nowrap;font-size:13px}
+@media(max-height:480px){.handPicker .hpBody{gap:5px;padding:7px}.handPicker .hpMeta,.handPicker .hpHint{font-size:12px}.handPicker .hpTitle{font-size:15px}.handPicker .hpCards{grid-template-columns:repeat(auto-fit,minmax(135px,1fr))}}
+
 /* The existing SVG is the king fallback when no PNG has loaded. The legacy
    image switch hid it with display:none even after resetting its opacity. */
 body:not(.king-external-loaded) .crownModel .crownSvg{display:block!important}
@@ -1413,7 +1439,7 @@ globalThis.cpuSessionStorage = cpuPageStorage('sessionStorage');
 </head><body>
 <div id="titleScreen">
   <h1 class="titleLogo">CARD×TACTICS</h1>
-  <div class="titleVersion" data-build="p3-online-match-view-v95">ver p3-online-match-view-v95</div>
+  <div class="titleVersion" data-build="p3-mulligan-v96">ver p3-mulligan-v96</div>
   <p id="benchmarkTrialLabel">クリーチャー基準・試験版</p><div class="titleMenu">
     <button type="button" onclick="startTutorial()">チュートリアル</button>
     <p class="activeDeckLabel" role="status"></p><p id="cpuDeckTitle" role="status"></p><button id="cpuTitleSettings" type="button">CPU設定</button><button id="storyEntry" type="button">ストーリー</button><a id="attributeEntry" href="./?mode=attribute-mana">属性マナ試作</a><button type="button" onclick="startGameScreen()">ゲームプレイ</button><a id="onlineEntry" href="./online/" style="padding:12px;background:#4d86c7;color:white;border-radius:10px">オンライン対戦</a>
@@ -2388,7 +2414,88 @@ globalThis.SummonPresentation=(()=>{
   subscribe(fn){listeners.add(fn);fn({enabled,volume});return ()=>listeners.delete(fn);}
  };
 })();
-</script><script>'use strict';
+</script><script>// Shared private selection. Ordered indices stay local until the final tap.
+globalThis.HandPicker=(()=>{
+ let modal,key,picks=[],send;
+ const kinds=['openingHand','returnHand','handWait','discardHand','discardWait'];
+ const opening=q=>kinds.slice(0,3).includes(q?.kind);
+ function close(){
+  modal?.close();modal?.remove();modal=null;key=null;picks=[];send=null;
+ }
+ function node(tag,cls,text){
+  const el=document.createElement(tag);el.className=cls;el.textContent=text??'';return el;
+ }
+ function sync(q,hand,defs,attribute,first,revision,submit,busy=false){
+  if(!kinds.includes(q?.kind)){close();return;}
+  const next=revision+'-'+q.kind;
+  send=submit;
+  if(modal&&next===key){modal.querySelector('fieldset').disabled=busy;return;}
+  close();key=next;send=submit;
+  const offer=q.kind==='openingHand',bottom=q.kind==='returnHand',waiting=q.kind.endsWith('Wait');
+  const title=offer?'最初の手札を確認しよう':bottom?'山札の一番下に戻すカードを選んでください':
+   waiting?(opening(q)?'相手の手札確定を待っています':'相手が捨てるカードを選んでいます'):'手札の上限は7枚です';
+  const hint=offer?(q.count===q.size?'これ以上は引き直せません':!q.count?'1回目のマリガンは無料です':
+   '次は開始手札が1枚減ります（'+(q.size-q.count)+'枚で開始）'):
+   bottom?'選択順に山札の下へ戻します':waiting?'':('捨てるカードを'+q.required+'枚選んでください');
+  modal=node('dialog','handPicker');modal.setAttribute('aria-label',title);
+  modal.oncancel=e=>e.preventDefault();
+  const body=node('fieldset','hpBody'),list=node('div','hpCards'),foot=node('div','hpCommands');
+  const info=node('div','hpInfo'),progress=node('span','hpProgress');
+  if(opening(q))info.append(node('div','hpMeta',(first?'先攻':'後攻')+'　マリガン '+q.count+'回　開始手札 '+(q.size-q.required)+'枚'));
+  info.append(node('strong','hpTitle',title));
+  if(hint)info.append(node('div','hpHint',offer&&q.count<q.size?'全て戻して引き直し ・ '+hint:hint));
+  body.append(info);
+  if(!waiting||opening(q))body.append(list);
+  const choosing=!waiting&&!offer;
+  const confirm=node('button','hpCommit',offer?'この手札で開始':bottom?'山札に戻して開始':'捨ててターン終了');
+  function update(){
+   if(!choosing)return;
+   progress.textContent='選択中 '+picks.length+'／'+q.required+'枚';
+   confirm.disabled=picks.length!==q.required;
+   Array.from(list.children).forEach((el,i)=>{
+    const rank=picks.indexOf(i);
+    el.setAttribute('aria-pressed',String(rank>=0));
+    el.querySelector('b').textContent=rank<0?'○':String(rank+1);
+   });
+  }
+  hand.forEach(({cardId},i)=>{
+   const d=defs[cardId],item=node(choosing?'button':'article','hpCard');
+   const r=attribute?.requirement(cardId,d);
+   const color=r?({red:'赤',blue:'青',neutral:'無'}[r.color]+(r.required||'')+' ・ '):'';
+   const stats=d.atk!=null?'　ATK '+d.atk+' / HP '+d.hp:'';
+   item.append(node('strong','',cardId),node('small','',color+'コスト '+d.cost+stats),node('span','',d.description||'能力なし。'));
+   if(choosing){
+    item.prepend(node('b',''));
+    item.onclick=()=>{
+     const j=picks.indexOf(i);
+     if(j>=0)picks.splice(j,1);else if(picks.length<q.required)picks.push(i);
+     update();
+    };
+   }
+   list.append(item);
+  });
+  function commit(type){
+   if(key!==next||body.disabled||choosing&&picks.length!==q.required)return;
+   body.disabled=true;
+   if(!send(type,picks.slice()))body.disabled=false;
+  }
+  if(!waiting){
+   if(offer){
+    const again=node('button','hpAgain','マリガン');
+    again.disabled=true;
+    if(q.count<q.size)setTimeout(()=>{if(again.isConnected)again.disabled=false;},400);
+    again.onclick=()=>commit('redrawHand');foot.append(again);
+   }else foot.append(progress);
+   confirm.onclick=()=>commit(offer?'keepHand':q.kind);
+   foot.append(confirm);body.append(foot);
+  }
+  update();body.disabled=busy;modal.append(body);document.body.append(modal);modal.showModal();
+  list.scrollTop=0;
+ }
+ return {sync,close,opening};
+})();
+
+'use strict';
 // This presenter receives counts and confirmed draw events, never card identities.
 globalThis.CardResourceUI=(()=>{
  const $=id=>document.getElementById(id);
@@ -3451,7 +3558,7 @@ function turnStage(activeSide,viewer){
  content.append(notice);
  return {kind:'turn',own,content};
 }
-function showOpening({seed,first,viewer,activeSide},done){
+function showOpening({seed,first,viewer,activeSide,checkHand=false},done){
  const rolls=diceForMatch(seed,first),group=document.createElement('div');
  const pair=document.createElement('div'),result=document.createElement('span');
  // Keep the same nodes and their board-relative positions through both stages.
@@ -3465,7 +3572,7 @@ function showOpening({seed,first,viewer,activeSide},done){
   {kind:'order',content:group,start(){
    result.textContent=viewer===first?'あなたは先攻です':'あなたは後攻です';result.hidden=false;
   }},
-  turnStage(activeSide,viewer)
+  ...(checkHand?[]:[turnStage(activeSide,viewer)])
  ],done);
 }
 function showTurn(activeSide,viewer,done){
@@ -4347,7 +4454,7 @@ function graveyardHTML(cards,label){
  function globalDetailHTML(card,definition,description){return card?`<div class="infoName">${escape(card.cardId)}</div>`+infoLine(`全体エンチャント / コスト ${definition?.cost??'-'}`)+(card.remainingTurns!=null?infoLine(`残り ${card.remainingTurns}ターン`):'')+`<div class="infoEffect">${escape(description||'')}</div><button type="button" class="useCardButton" data-effects-back>一覧に戻る</button>`:`<div class="infoName">全体エンチャント</div>`+infoLine('このエンチャントの効果は終了しました。');}
  function bindInfoScroll(){const panel=$('infoContent'),up=$('infoScrollUp'),down=$('infoScrollDown');if(!panel||!up||!down)return ()=>{};const update=()=>{const r=panel.getBoundingClientRect(),can=panel.scrollHeight>panel.clientHeight+3;for(const [el,on,y]of [[up,can&&panel.scrollTop>3,r.top+4],[down,can&&panel.scrollTop+panel.clientHeight<panel.scrollHeight-3,r.bottom-20]]){el.classList.toggle('show',on);el.style.left=(r.left+r.width/2-8)+'px';el.style.top=y+'px';}};panel.addEventListener('scroll',update,{passive:true});window.addEventListener('resize',update);if(typeof ResizeObserver!=='undefined')new ResizeObserver(update).observe(panel);return update;}
  function hitBurst(element,{id,remaining=710}={}){if(!element||matchMedia('(prefers-reduced-motion: reduce)').matches)return;element.querySelectorAll('.sharedHitBurst').forEach(n=>n.remove());const burst=document.createElement('span');burst.className='sharedHitBurst';burst.textContent='✴️';burst.dataset.hitFx=String(id);burst.style.animationDuration=Math.max(80,remaining)+'ms';element.append(burst);return burst;}
-globalThis.NormalGameUI=Object.freeze({enemyRange,showEnemyRange,renderBaseCard,bindReader,openGraveyard,closeReader,refreshReader,setNotice,renderDetailStatus,cardUseReason,mandatoryPrompt,dispelEffectLabel,creaturePairGuide,paidAbilityReason,paidAbilitySelection,enchantmentAbility,abilityEffectOptions,boardPosition,silenceReason,startPlayPresentation,presentBattleAction,syncBattleChoice,presentAdvanceRewards,attackImpacts,presentHpNumbers,clearAttackDamage,presentBattleOutcome,clearBattleOutcome,battleLogNotice,restoreLatestAction,tutorialSelectors,refreshTutorialGeometry,presentTutorial,clear(){battleChoiceContext=null;closeReader();globalThis.CardResourceUI?.clear();current=null;detailContext=null;detailNotice=null;statusPhase.clear();clearAttackDamage();clearBattleOutcome();clearOpponentCards();cancelTurnPresentation();SummonPresentation.clear();},renderPieces,creatureDisplay,ACTION_SVG,positionRoyalPedestals,landscapeRoyalResourceGroup,cardHTML,rangeDiagram,rangePair,requestCreatureAsset,renderCreatureDetailImage,createVisualSettings,renderTurn,bindHandScroll,attackStatus,creatureInfoHTML,moraleHTML,graveyardHTML,globalEffectsHTML,globalDetailHTML,bindInfoScroll,hitBurst,showOpening,showTurn,turnPresentationBusy,cancelTurnPresentation,clearOpponentCards});
+globalThis.NormalGameUI=Object.freeze({enemyRange,showEnemyRange,renderBaseCard,bindReader,openGraveyard,closeReader,refreshReader,setNotice,renderDetailStatus,cardUseReason,mandatoryPrompt,dispelEffectLabel,creaturePairGuide,paidAbilityReason,paidAbilitySelection,enchantmentAbility,abilityEffectOptions,boardPosition,silenceReason,startPlayPresentation,presentBattleAction,syncBattleChoice,presentAdvanceRewards,attackImpacts,presentHpNumbers,clearAttackDamage,presentBattleOutcome,clearBattleOutcome,battleLogNotice,restoreLatestAction,tutorialSelectors,refreshTutorialGeometry,presentTutorial,clear(){HandPicker.close();battleChoiceContext=null;closeReader();globalThis.CardResourceUI?.clear();current=null;detailContext=null;detailNotice=null;statusPhase.clear();clearAttackDamage();clearBattleOutcome();clearOpponentCards();cancelTurnPresentation();SummonPresentation.clear();},renderPieces,creatureDisplay,ACTION_SVG,positionRoyalPedestals,landscapeRoyalResourceGroup,cardHTML,rangeDiagram,rangePair,requestCreatureAsset,renderCreatureDetailImage,createVisualSettings,renderTurn,bindHandScroll,attackStatus,creatureInfoHTML,moraleHTML,graveyardHTML,globalEffectsHTML,globalDetailHTML,bindInfoScroll,hitBurst,showOpening,showTurn,turnPresentationBusy,cancelTurnPresentation,clearOpponentCards});
 })();
 </script><script>
 (function(){const modules={"./game-core.cjs":function(module,exports,require){
@@ -4358,6 +4465,7 @@ const {applyAction}=require('./action-bridge.cjs');
 const M=require('./attribute-mana.cjs');
 const combat=require('./combat-engine.cjs');
 const clone=x=>JSON.parse(JSON.stringify(x));
+const H=require('./hand-phases.cjs');
 const VERSION='a5.2';
 function createGame(config){
  const input={...config},events=[];
@@ -4366,7 +4474,7 @@ function createGame(config){
  if(config.lossConditions){if(!config.lossRegistryId)throw Error('LOSS_REGISTRY_ID_REQUIRED');require('./outcome-registry.cjs').register(config.lossRegistryId,config.lossConditions);s.server.lossRegistry=config.lossRegistryId;}
  s.server.coreVersion=VERSION;s.server.processedActionIds=[];
  if(config.attributeMana===true)require('./attribute-mana.cjs').initialize(s);
- if(config.decks)require('./match-rules.cjs').initialize(s,config.attributeMana===true?{...s.server.rules,initialHandSize:7}:s.server.rules,events,config.firstSide??'p');return s;
+ if(config.decks)require('./match-rules.cjs').initialize(s,config.attributeMana===true?{...s.server.rules,initialHandSize:7}:s.server.rules,events,config.firstSide??'p',config.handPhases===true);return s;
 }
 function execute(state,request,actor,definitions){
  if(typeof request?.actionId!=='string'||!request.actionId||request.actionId.length>100)return {ok:false,code:'INVALID_ACTION_ID'};
@@ -4397,9 +4505,15 @@ function finishBoundary(state,runtime){
  const next=clone(state),events=[],before=next.revision;next.revision++;const r=require('./resolution-boundary.cjs').settleBoundary(next,events);if(r.status!=='applied')next.revision=before;
  return {ok:true,status:r.status,state:next,events};
 }
-function initializeLegacyMatch(S,rules,firstSide,advanceRewards=false,attributeMana=false){const core=require('./legacy-adapter.cjs').fromLegacyState(S),events=[];if(advanceRewards)require('./advance-rewards.cjs').initialize(core);else delete core.server.advanceRewards;if(attributeMana)require('./attribute-mana.cjs').initialize(core);require('./match-rules.cjs').initialize(core,attributeMana?{...rules,initialHandSize:7}:rules,events,firstSide);core.server.coreVersion=VERSION;core.server.processedActionIds=[];require('./r4-command-bridge.cjs').commit(S,core,events);return {ok:true,state:core,events};}
+function initializeLegacyMatch(S,rules,firstSide,advanceRewards=false,attributeMana=false,handPhases=false){const core=require('./legacy-adapter.cjs').fromLegacyState(S),events=[];if(advanceRewards)require('./advance-rewards.cjs').initialize(core);else delete core.server.advanceRewards;if(attributeMana)require('./attribute-mana.cjs').initialize(core);require('./match-rules.cjs').initialize(core,attributeMana?{...rules,initialHandSize:7}:rules,events,firstSide,handPhases);core.server.coreVersion=VERSION;core.server.processedActionIds=[];require('./r4-command-bridge.cjs').commit(S,core,events);return {ok:true,state:core,events};}
 function getPlayerView(state,viewer){
  const view=playerSnapshot(state,viewer);
+ if(state.server.opening&&!state.server.gameOver){
+  const other=viewer==='p'?'c':'p',size=state.server.rules.initialHandSize,p=view.players[other];
+  p.deckCount+=p.handCount-size;p.handCount=size;
+  view.hands[other]=Array.from({length:size},(_,i)=>({faceUp:false,instanceId:'back-'+i}));
+  view.revision=state.server.opening[viewer].revision;
+ }
  return {...view,coreVersion:VERSION,gameOver:!!state.server.gameOver,winner:state.server.winner??null};
 }
 // Fail closed for unknown events. Internal snapshots, target coordinates and RNG never copied wholesale.
@@ -4446,7 +4560,7 @@ function projectEvents(events,viewer){
 const emptyCombat=()=>({moves:[],targets:[],attackRange:[],king:false});
 function combatBlocked(state,actor,runtime){
  const s=state.server||{};
- return !['p','c'].includes(actor)||actor!==state.activeSide||s.gameOver||s.pendingChoice||s.pendingSummon||s.pendingEntry||s.effectQueue?.length||Object.keys(s.pendingCardTransfers||{}).length||runtime?.resolving||runtime?.queue?.length||runtime?.summonQueue?.length;
+ return !['p','c'].includes(actor)||actor!==state.activeSide||s.gameOver||s.opening||s.pendingChoice||s.pendingSummon||s.pendingEntry||s.effectQueue?.length||Object.keys(s.pendingCardTransfers||{}).length||runtime?.resolving||runtime?.queue?.length||runtime?.summonQueue?.length;
 }
 function combatInputAllowed(state,actor,runtime){return !combatBlocked(state,actor,runtime);}
 // Preview ignores turn/runtime locks; it is never an executable command list.
@@ -4492,7 +4606,7 @@ function flexManaCost(state,action,definitions){
  if(['move','attack_creature','attack_king'].includes(action.type)&&state.board[action.from])return combat.manaCost(state,state.board[action.from],definitions);
  return 0;
 }
-module.exports={attributeMana:M,flexManaCost,forecastAttack,attackPower:combat.attackPower,attackReduction:require('./damage-engine.cjs').attackReduction,activatedBlocked:require('./effective-rules.js').activatedBlocked,activatedAbilities:require('./effective-rules.js').activatedAbilities,damageReduction:require('./damage-engine.cjs').reduction,initializeLegacyMatch,normalizeRules:require('./match-rules.cjs').normalize,attackLimit:combat.attackLimit,finishBoundary,effectiveAbilities:require('./effective-rules.js').abilities,createGame,queryAdvanceChoice:require("./advance-rewards.cjs").cpuChoice,queryPower:powerQuery.query,powerForPiece:powerQuery.forPiece,spellsBlocked:targets.sealed,dispelEffects:targets.effectChoices,queryCard:targets.queryCard,queryGuardianChoices:require('./damage-choices.cjs').choices,queryEffectChoices:require('./wind-spells.cjs').choices,queryAbility:targets.queryAbility,VERSION,execute,getPlayerView,projectEvents,legalCombatActions,queryCombat,previewCombat,planCombat,combatPattern,combatRights,combatPathClear,combatInputAllowed};
+module.exports={handPhases:H,attributeMana:M,flexManaCost,forecastAttack,attackPower:combat.attackPower,attackReduction:require('./damage-engine.cjs').attackReduction,activatedBlocked:require('./effective-rules.js').activatedBlocked,activatedAbilities:require('./effective-rules.js').activatedAbilities,damageReduction:require('./damage-engine.cjs').reduction,initializeLegacyMatch,normalizeRules:require('./match-rules.cjs').normalize,attackLimit:combat.attackLimit,finishBoundary,effectiveAbilities:require('./effective-rules.js').abilities,createGame,queryAdvanceChoice:require("./advance-rewards.cjs").cpuChoice,queryPower:powerQuery.query,powerForPiece:powerQuery.forPiece,spellsBlocked:targets.sealed,dispelEffects:targets.effectChoices,queryCard:targets.queryCard,queryGuardianChoices:require('./damage-choices.cjs').choices,queryEffectChoices:require('./wind-spells.cjs').choices,queryAbility:targets.queryAbility,VERSION,execute,getPlayerView,projectEvents,legalCombatActions,queryCombat,previewCombat,planCombat,combatPattern,combatRights,combatPathClear,combatInputAllowed};
 
 },
 "./game-state.cjs":function(module,exports,require){
@@ -4542,7 +4656,7 @@ module.exports={assertState,createState,publicSnapshot,playerSnapshot,serverSnap
 /** First server-facing boundary: validates transport/action shape only.
  * This is NOT yet an authoritative rules engine. No UI, DOM or globals. */
 const SIDES = Object.freeze(['p','c']);
-const ACTION_TYPES = Object.freeze(['summon','move','attack_creature','attack_king','play_spell','play_enchant','end_turn','chooseTokenCell','choosePromotion','chooseAdvanceDraw','chooseEffectCell','chooseGuardian','activate_ability','surrender','charge_mana']);
+const ACTION_TYPES = Object.freeze(['keepHand','redrawHand','returnHand','discardHand','summon','move','attack_creature','attack_king','play_spell','play_enchant','end_turn','chooseTokenCell','choosePromotion','chooseAdvanceDraw','chooseEffectCell','chooseGuardian','activate_ability','surrender','charge_mana']);
 const CELL_MAX=24;
 const isCell=n=>Number.isInteger(n)&&n>=0&&n<=CELL_MAX;
 const isSide=s=>SIDES.includes(s);
@@ -4553,6 +4667,8 @@ function validateAction(action){
  if(!isSide(action.side))return {ok:false,code:'INVALID_SIDE'};
  let valid=false;
  switch(action.type){
+ case 'keepHand':case 'redrawHand':valid=Object.keys(action).length===2;break;
+ case 'returnHand':case 'discardHand':valid=Object.keys(action).length===3&&Array.isArray(action.ids)&&action.ids.length>0&&action.ids.length<=40&&action.ids.every(isCard);break;
  case 'summon': valid=isCard(action.cardId)&&isCell(action.to);break;
  case 'move':case 'attack_creature':valid=isCell(action.from)&&isCell(action.to);break;
  case 'attack_king':valid=isCell(action.from);break;
@@ -4882,14 +4998,14 @@ function draw(s,side,count,reason,events,defs){
  const {drawCard}=require('./card-zones.cjs'),rules=get(s);
  if(!['p','c'].includes(side)||!Number.isSafeInteger(count)||count<0)throw Error('INVALID_DRAW');
  // C1 does not choose a discard/burn/skip rule at a finite hand limit. Fail before mutation.
- if(rules.handLimit!==null&&s.private[side].hand.length+count>rules.handLimit)throw Error('HAND_LIMIT_POLICY_REQUIRES_DECISION');
+ if(!s.server.endHandLimit&&rules.handLimit!==null&&s.private[side].hand.length+count>rules.handLimit)throw Error('HAND_LIMIT_POLICY_REQUIRES_DECISION');
  for(let i=0;i<count&&!s.server.gameOver;i++){
   const card=drawCard(s,side);
   if(!card){require('./resolution-boundary.cjs').settleBoundary(s,events,[{side,reason:reason==='normal'?'DECK_EXHAUSTED':'DRAW_FAILED'}]);return false;}
   recordDraw(s,side,card,reason,events,defs);
  }return true;
 }
-function initialize(s,input,events=[],firstSide='p'){
+function initialize(s,input,events=[],firstSide='p',handPhases=false){
  if(!['p','c'].includes(firstSide))throw Error('INVALID_FIRST_SIDE');
  attach(s,input);const rules=get(s);s.activeSide=firstSide;s.turn=1;
  // Keep legacy and online matches compatible with the implicit p-first default.
@@ -4898,7 +5014,8 @@ function initialize(s,input,events=[],firstSide='p'){
  s.server.turnsStarted={p:Number(firstSide==='p'),c:Number(firstSide==='c')};
  for(const side of ['p','c']){if(s.private[side].hand.length)throw Error('INITIAL_HAND_ALREADY_PRESENT');const mana=s.players[side].attributeMana?0:1+(side!==firstSide?rules.secondPlayerInitialManaBonus:0);s.players[side].maxMana=mana;s.players[side].mana=mana;}
  for(let i=0;i<rules.initialHandSize&&!s.server.gameOver;i++)for(const side of ['p','c'])draw(s,side,1,'initial',events);
- if(rules.firstPlayerFirstDraw&&!s.server.gameOver)draw(s,firstSide,rules.normalDrawCount,'normal-first',events);return events;
+ if(handPhases)require('./hand-phases.cjs').begin(s);
+ else if(rules.firstPlayerFirstDraw&&!s.server.gameOver)draw(s,firstSide,rules.normalDrawCount,'normal-first',events);return events;
 }
 module.exports={DEFAULTS,normalize,get,attach,draw,initialize,recordDraw};
 
@@ -5449,7 +5566,7 @@ function settleBoundary(state,events,losses=[],{reason='STATE_LOSS',unitBoundary
  all.push(...require('./outcome-registry.cjs').evaluate(state));
  if(all.length){const result=settleLosses(all.map(x=>x.side));Object.assign(state.server,result);events.push({type:'game:over',winner:result.winner,draw:result.draw,reason:all.length===1?all[0].reason:reason,losses:all});clearSurrenders(state,events,'NORMAL_RESULT_PRECEDENCE');return {status:'applied'};}
  const pending=state.server.pendingSurrenders?.[0];
- if(pending&&!state.server.processingDepth&&!state.server.pendingTriggerCount&&!state.server.effectQueue?.length&&!state.server.resolving&&!state.server.pendingChoice&&!state.server.pendingEntry&&!state.server.pendingSummon){
+ if(pending&&!state.server.processingDepth&&!state.server.pendingTriggerCount&&!state.server.effectQueue?.length&&!state.server.resolving&&(!state.server.pendingChoice||state.server.pendingChoice.type==='discardHand')&&!state.server.pendingEntry&&!state.server.pendingSummon){
   Object.assign(state.server,{gameOver:true,winner:pending.side==='p'?'c':'p',draw:false});
   events.push({type:'surrender:applied',...pending,appliedRevision:state.revision},{type:'game:over',winner:state.server.winner,draw:false,reason:'SURRENDER'});
   for(const q of state.server.pendingSurrenders.slice(1))events.push({type:'surrender:unapplied',...q,reason:'MATCH_ENDED_BY_PRIOR_SURRENDER',appliedOrder:pending.order});
@@ -5506,7 +5623,7 @@ function runEffectUnit(state,descriptor,context,defs){
      }else ok=false;
     }else if(op.kind==='draw'){
      if(t.kind!=='player'||!Number.isSafeInteger(op.count)||op.count<0)throw Error('INVALID_DRAW');
-     const limit=require('./match-rules.cjs').get(state).handLimit;if(limit!=null&&state.private[t.side].hand.length+op.count>limit)throw Error('HAND_LIMIT_POLICY_REQUIRES_DECISION');
+     const limit=require('./match-rules.cjs').get(state).handLimit;if(!state.server.endHandLimit&&limit!=null&&state.private[t.side].hand.length+op.count>limit)throw Error('HAND_LIMIT_POLICY_REQUIRES_DECISION');
      for(let i=0;i<op.count&&!state.server.gameOver;i++){
       const card=require('./card-zones.cjs').drawCard(state,t.side);
       if(!card){ctx.lose(t.side,'DRAW_FAILED');ok=false;break;}
@@ -6640,6 +6757,142 @@ function castEnchantment(state,{cardId,owner,controller=owner,target,instanceId,
 module.exports={castEnchantment,DURATIONS};
 
 },
+"./hand-phases.cjs":function(module,exports,require){
+'use strict';
+// Only real matches opt in. No effect dispatch or draw events during setup.
+const zones=require('./card-zones.cjs');
+const {random}=require('./a3-rules.js');
+const LIMIT=7;
+function begin(s){
+ if(s.server.gameOver)return;
+ const seat=()=>({count:0,stage:'offer',revision:0});
+ s.server.opening={p:seat(),c:seat()};
+ s.server.endHandLimit=LIMIT;
+ s.server.turnsStarted={p:0,c:0};
+}
+function prompt(server,side){
+ if(server.gameOver)return null;
+ const q=server.opening?.[side];
+ if(q){
+  const size=server.rules.initialHandSize;
+  return {kind:q.stage==='done'?'handWait':q.stage==='bottom'?'returnHand':'openingHand',
+   size,count:q.count,required:Math.max(0,q.count-1)};
+ }
+ const d=server.pendingChoice;
+ return d?.type==='discardHand'?{kind:d.side===side?'discardHand':'discardWait',required:d.required}:null;
+}
+function choices(server,side){
+ const q=prompt(server,side);
+ if(!q)return null;
+ if(q.kind==='openingHand')return [{type:'keepHand',side},...(q.count<q.size?[{type:'redrawHand',side}]:[])];
+ if(q.kind==='returnHand'||q.kind==='discardHand')return [{type:q.kind,side}];
+ return [];
+}
+function apply(state,a,defs){
+ const side=a.side,type=a.type,options=choices(state.server,side);
+ const invalid={ok:false,code:'INVALID_HAND_CHOICE'};
+ if(!options?.some(o=>o.type===type))return invalid;
+ const info=prompt(state.server,side),ids=a.ids;
+ if(type==='returnHand'||type==='discardHand'){
+  const hand=state.private[side].hand;
+  if(!Array.isArray(ids)||ids.length!==info.required||new Set(ids).size!==ids.length||
+   !ids.every(id=>hand.some(c=>c.instanceId===id)))return invalid;
+ }else if(ids!==undefined)return invalid;
+ const s=JSON.parse(JSON.stringify(state)),events=[];
+ if(type==='discardHand'){
+  if(side!==s.activeSide||s.private[side].hand.length-ids.length!==LIMIT)return invalid;
+  for(const id of ids){
+   const card=zones.discardCard(s,side,id);
+   events.push({type:'hand:discarded',side,cardId:card.cardId,instanceId:id,reason:'turn-limit'});
+  }
+  delete s.server.pendingChoice;
+  require('./turn-lifecycle.cjs').passTurn(s,side,defs,events);
+ }else{
+  const q=s.server.opening[side];
+  q.revision++;
+  if(type==='redrawHand'){
+   q.count++;
+   for(const c of s.private[side].hand.slice())zones.returnToDeck(s,side,c.instanceId);
+   const deck=s.private[side].deck;
+   for(let i=deck.length-1;i>0;i--){
+    const j=Math.floor(random(s.server)*(i+1));
+    [deck[i],deck[j]]=[deck[j],deck[i]];
+   }
+   for(let i=0;i<info.size;i++)if(!zones.drawCard(s,side))return invalid;
+  }else{
+   q.stage=type==='keepHand'&&info.required?'bottom':'done';
+   if(type==='returnHand')for(const id of ids)zones.returnToDeck(s,side,id);
+  }
+  if(['p','c'].every(k=>s.server.opening[k].stage==='done')){
+   delete s.server.opening;
+   s.server.turnsStarted[s.activeSide]=1;
+   events.push({type:'turn:started',side:s.activeSide});
+   const rules=s.server.rules;
+   if(rules.firstPlayerFirstDraw)require('./match-rules.cjs').draw(s,s.activeSide,rules.normalDrawCount,'normal-first',events,defs);
+  }
+ }
+ s.revision++;
+ require('./game-state.cjs').assertState(s);
+ return {ok:true,state:s,events,revision:s.revision,gameOver:!!s.server.gameOver};
+}
+module.exports={begin,prompt,choices,apply,LIMIT};
+
+},
+"./turn-lifecycle.cjs":function(module,exports,require){
+'use strict';
+/** Server-only turn transition. Ordering follows the legacy HTML: end effects,
+ * switch side, refresh resources/actions, expire enchantments, start triggers, draw.
+ * UI animation and CPU scheduling are deliberately excluded.
+ */
+const {dispatch}=require('./effect-events.cjs');
+const {drawCard}=require('./card-zones.cjs');
+const other=side=>side==='p'?'c':'p';
+const {onTurnStart,onTurnEnd}=require('./enchantment-lifecycle.cjs');
+function expireEnchantments(state,side,events){return onTurnStart(state,side,events);}
+function advanceTurn(state,side,definitions){
+ if(side!==state.activeSide)return {ok:false,code:'NOT_YOUR_TURN'};
+ if(state.server.opening||state.server.pendingChoice||state.server.pendingSummon)return {ok:false,code:'CHOICE_PENDING'};
+ if(state.server.gameOver)return {ok:false,code:'GAME_OVER'};
+ const events=[{type:'turn:ended',side}];
+ dispatch(state,'turn:ended',{side},definitions,events);
+ if(!state.server.gameOver){
+  const due=state.board.flatMap((p,k)=>p?.destroyAtEnd===side?[k]:[]);
+  require('./battlefield.cjs').destroy(state,due,definitions,events);
+ }
+ if(state.server.gameOver)return {ok:true,events};
+ require('./a1-rules.js').expireRestrictions(state.board,side);
+ onTurnEnd(state,side,events);
+ require('./creature-ability-triggers.cjs').endTurn(state.board);
+ if(state.server.gameOver)return {ok:true,events};
+ const extra=state.server.endHandLimit?state.private[side].hand.length-state.server.endHandLimit:0;
+ if(extra>0){
+  state.server.pendingChoice={type:'discardHand',side,required:extra};
+  return {ok:true,events};
+ }
+ return passTurn(state,side,definitions,events);
+}
+// Resume here after discard. Never redispatch end effects.
+function passTurn(state,side,definitions,events){
+ const next=other(side),firstSide=state.server.firstSide??'p';
+ state.activeSide=next;if(next===firstSide)state.turn++;
+ state.server.kingAction||={p:{},c:{}};state.server.kingAction[next]={};
+ const p=state.players[next];
+ const bonus=state.server.manaBonus?.[next]??0;
+ const rules=require('./match-rules.cjs').get(state);
+ if(p.attributeMana)require('./attribute-mana.cjs').refresh(p);
+ else {p.maxMana=Math.max(0,Math.min(10,state.turn+(next!==firstSide?rules.secondPlayerInitialManaBonus:0)+bonus));p.mana=p.maxMana;}
+ for(const piece of state.board)if(piece?.side===next)require('./creature-status.cjs').refreshRights(piece);
+ expireEnchantments(state,next,events);
+ require('./advance-rewards.cjs').resetPeriod(state,next);
+ events.push({type:'turn:started',side:next});
+ dispatch(state,'turn:started',{side:next},definitions,events);
+ if(state.server.gameOver)return {ok:true,events};
+ require('./match-rules.cjs').draw(state,next,rules.normalDrawCount,rules.normalDrawCount===1?'normal':'normal-modified',events,definitions);
+ return {ok:true,events};
+}
+module.exports={advanceTurn,expireEnchantments,passTurn};
+
+},
 "./action-bridge.cjs":function(module,exports,require){
  'use strict';
 /** Experimental server-side reducer for basic summons only. No DOM, no globals.
@@ -6659,6 +6912,11 @@ function applyAction(state,envelope,authenticatedSide,definitions){
  const request=validateRequest(envelope,authenticatedSide,state.revision);
  if(!request.ok)return reject(request.code);
  const action=request.envelope.action;
+ // Keep the discard continuation inside the same guardian/replay transaction as end_turn.
+ if(state.server.opening||state.server.pendingChoice?.type==='discardHand'||['keepHand','redrawHand','returnHand','discardHand'].includes(action.type)){
+  if(state.server.gameOver)return reject('GAME_OVER');
+  return require('./hand-phases.cjs').apply(state,action,definitions);
+ }
  if(action.side!==state.activeSide&&!(action.type==='chooseTokenCell'&&state.server.pendingSummon?.side===action.side)&&!(state.server.pendingChoice&&['choosePromotion','chooseAdvanceDraw'].includes(action.type)&&action.side===state.server.pendingChoice.side))return reject('NOT_YOUR_TURN');
  if(state.server.gameOver)return reject('GAME_OVER');
  if(state.server.processingDepth||state.server.pendingTriggerCount||state.server.resolving)return reject('RESOLUTION_PENDING');
@@ -6763,51 +7021,6 @@ function applyAction(state,envelope,authenticatedSide,definitions){
  return {ok:true,...makeResult({revision:next.revision,events,state:next,gameOver:false})};
 }
 module.exports={applyAction};
-
-},
-"./turn-lifecycle.cjs":function(module,exports,require){
-'use strict';
-/** Server-only turn transition. Ordering follows the legacy HTML: end effects,
- * switch side, refresh resources/actions, expire enchantments, start triggers, draw.
- * UI animation and CPU scheduling are deliberately excluded.
- */
-const {dispatch}=require('./effect-events.cjs');
-const {drawCard}=require('./card-zones.cjs');
-const other=side=>side==='p'?'c':'p';
-const {onTurnStart,onTurnEnd}=require('./enchantment-lifecycle.cjs');
-function expireEnchantments(state,side,events){return onTurnStart(state,side,events);}
-function advanceTurn(state,side,definitions){
- if(side!==state.activeSide)return {ok:false,code:'NOT_YOUR_TURN'};
- if(state.server.pendingChoice||state.server.pendingSummon)return {ok:false,code:'CHOICE_PENDING'};
- if(state.server.gameOver)return {ok:false,code:'GAME_OVER'};
- const events=[{type:'turn:ended',side}];
- dispatch(state,'turn:ended',{side},definitions,events);
- if(!state.server.gameOver){
-  const due=state.board.flatMap((p,k)=>p?.destroyAtEnd===side?[k]:[]);
-  require('./battlefield.cjs').destroy(state,due,definitions,events);
- }
- if(state.server.gameOver)return {ok:true,events};
- require('./a1-rules.js').expireRestrictions(state.board,side);
- onTurnEnd(state,side,events);
- require('./creature-ability-triggers.cjs').endTurn(state.board);
- const next=other(side),firstSide=state.server.firstSide??'p';
- state.activeSide=next;if(next===firstSide)state.turn++;
- state.server.kingAction||={p:{},c:{}};state.server.kingAction[next]={};
- const p=state.players[next];
- const bonus=state.server.manaBonus?.[next]??0;
- const rules=require('./match-rules.cjs').get(state);
- if(p.attributeMana)require('./attribute-mana.cjs').refresh(p);
- else {p.maxMana=Math.max(0,Math.min(10,state.turn+(next!==firstSide?rules.secondPlayerInitialManaBonus:0)+bonus));p.mana=p.maxMana;}
- for(const piece of state.board)if(piece?.side===next)require('./creature-status.cjs').refreshRights(piece);
- expireEnchantments(state,next,events);
- require('./advance-rewards.cjs').resetPeriod(state,next);
- events.push({type:'turn:started',side:next});
- dispatch(state,'turn:started',{side:next},definitions,events);
- if(state.server.gameOver)return {ok:true,events};
- require('./match-rules.cjs').draw(state,next,rules.normalDrawCount,rules.normalDrawCount===1?'normal':'normal-modified',events,definitions);
- return {ok:true,events};
-}
-module.exports={advanceTurn,expireEnchantments};
 
 },
 "./a5r1-actions.cjs":function(module,exports,require){
@@ -8234,7 +8447,7 @@ const S={mode:"cpu",turn:1,side:"p",manaBySide:{p:1,c:2},maxManaBySide:{p:1,c:2}
 const actionUndo=A4Undo.create();
 let a4Epoch=0;const a4Timers=new Set();
 function a4SetTimeout(callback,delay){const epoch=a4Epoch;const id=globalThis.setTimeout(()=>{a4Timers.delete(id);if(epoch===a4Epoch)callback();},delay);a4Timers.add(id);return id;}
-function a4StopPresentation(){releaseChoiceWaiters(true);NormalGameUI.cancelTurnPresentation();CardResourceUI.clear();a4Epoch++;if(typeof CpuPresentation!=='undefined')CpuPresentation.cancelAll();for(const id of a4Timers)globalThis.clearTimeout(id);a4Timers.clear();}
+function a4StopPresentation(){checkingOpening=false;HandPicker.close();releaseChoiceWaiters(true);NormalGameUI.cancelTurnPresentation();CardResourceUI.clear();a4Epoch++;if(typeof CpuPresentation!=='undefined')CpuPresentation.cancelAll();for(const id of a4Timers)globalThis.clearTimeout(id);a4Timers.clear();}
 function a4UndoMode(){return TutorialController.active?'tutorial':(S.mode||'cpu');}
 function a4UndoAllowed(){return A4Undo.allowed({mode:a4UndoMode(),side:S.side,gameOver:S.gameOver,busy:r10ResolutionBusy(),pending:!!(S.tokenPlacement||S.pendingChoice||S.pendingSummon||S.pendingEntry||S.pendingEntryHtml||S.effectQueue?.length||Object.keys(S.pendingCardTransfers||{}).length)});}
 function captureUndoState(){return structuredClone({state:S,queue:EffectEngine.queue,summonQueue:pendingSummonAbilities,history:S.eventHistory||[],logHTML:$("log")?.innerHTML||"",message:$("message")?.textContent||""});}
@@ -8470,7 +8683,7 @@ function presentCpuBattleAction(result,initial=false){
  const state=result.state,revision=state?.revision;
  if((!initial&&$('app').classList.contains('gameScreenHidden'))||!Number.isSafeInteger(revision)||revision<=cpuBattleRevision)return;
  cpuBattleRevision=revision;
- const events=initial?[{type:'turn:started',side:state.activeSide}]:result.events;
+ const events=initial?(state.server.opening?[]:[{type:'turn:started',side:state.activeSide}]):result.events;
  const impacts=[...NormalGameUI.attackImpacts(events,'p')];
  SummonPresentation.present(events,state.board,'p',CARD_DEFINITIONS,impacts);
  NormalGameUI.presentHpNumbers(events,'p',impacts);
@@ -8672,7 +8885,7 @@ for(const [side,id] of [['enemy','enemyPedestal'],['player','playerPedestal']]){
 let pieceOverlayResizeQueued=false;
 window.addEventListener("resize",()=>{if(pieceOverlayResizeQueued)return;pieceOverlayResizeQueued=true;requestAnimationFrame(()=>{pieceOverlayResizeQueued=false;renderPieceOverlay()})});
 
-function render(){if(S.gameOver){NormalGameUI.cancelTurnPresentation();NormalGameUI.clearOpponentCards();}CardTacticsBGM.setActive(!S.gameOver&&!document.getElementById("app").classList.contains("gameScreenHidden"));NormalGameUI.renderTurn({activeSide:S.side,viewer:"p",ended:S.gameOver});rememberCpuBattleBoard();syncCpuBattleChoice(); const targetHighlights=GameCore.selectedTargets();const combatHighlights=S.piece!==null||S.cpuPreview?GameCore.queryCombat(S.cpuPreview?.from??S.piece):null;updateUndoButton();$("pGrave").textContent=S.graveyards.p.length;$("cGrave").textContent=S.graveyards.c.length;$("pHp").textContent=S.pHp;$("cHp").textContent=S.cHp;document.querySelectorAll(".kingZone").forEach(z=>{const side=z.classList.contains("player")?"p":"c";z.querySelector(".king").textContent=(side==="p"?"あなたの王":"相手の王")+(spellsBlocked(side)?" 🔒封魔":"")});$("mana").textContent=S.manaBySide.p+"/"+S.maxManaBySide.p;$("cpuMana").textContent=S.manaBySide.c+"/"+S.maxManaBySide.c;globalThis.AttributeManaScreen?.refresh();$("turn").textContent=S.turn;CardResourceUI.render({enemyHand:S.cHand.length,ownDeck:S.deck.length,enemyDeck:S.cDeck.length});$("globalEnchantCount").textContent=activeGlobalEnchantments().length;document.querySelector(".kingZone.enemy").classList.toggle("attackable",S.side==="p"&&S.piece!==null&&!!S.board[S.piece]&&kingAtk(S.board[S.piece],S.piece));
+function render(){if(S.gameOver){NormalGameUI.cancelTurnPresentation();NormalGameUI.clearOpponentCards();}CardTacticsBGM.setActive(!S.gameOver&&!document.getElementById("app").classList.contains("gameScreenHidden"));NormalGameUI.renderTurn({activeSide:S.side,viewer:"p",ended:S.gameOver});rememberCpuBattleBoard();syncCpuBattleChoice();syncHandPicker(); const targetHighlights=GameCore.selectedTargets();const combatHighlights=S.piece!==null||S.cpuPreview?GameCore.queryCombat(S.cpuPreview?.from??S.piece):null;updateUndoButton();$("pGrave").textContent=S.graveyards.p.length;$("cGrave").textContent=S.graveyards.c.length;$("pHp").textContent=S.pHp;$("cHp").textContent=S.cHp;document.querySelectorAll(".kingZone").forEach(z=>{const side=z.classList.contains("player")?"p":"c";z.querySelector(".king").textContent=(side==="p"?"あなたの王":"相手の王")+(spellsBlocked(side)?" 🔒封魔":"")});$("mana").textContent=S.manaBySide.p+"/"+S.maxManaBySide.p;$("cpuMana").textContent=S.manaBySide.c+"/"+S.maxManaBySide.c;globalThis.AttributeManaScreen?.refresh();$("turn").textContent=S.turn;CardResourceUI.render({enemyHand:S.cHand.length,ownDeck:S.deck.length,enemyDeck:S.cDeck.length});$("globalEnchantCount").textContent=activeGlobalEnchantments().length;document.querySelector(".kingZone.enemy").classList.toggle("attackable",S.side==="p"&&S.piece!==null&&!!S.board[S.piece]&&kingAtk(S.board[S.piece],S.piece));
 document.querySelectorAll('.kingZone').forEach(z=>{const side=z.classList.contains('enemy')?'c':'p';z.classList.toggle('spellTarget',S.side==='p'&&(targetHighlights.choices.some(a=>R13View.atKing(a,side))||targetHighlights.stage==='none'&&S.card!=null&&S.hand[S.card]==='マナ'&&side==='p'&&targetHighlights.choices.length>0));});
 for(const [id,side] of [['enemyPedestal','enemy'],['playerPedestal','player']]){
  const pedestal=$(id),zone=document.querySelector('.kingZone.'+side);
@@ -9285,6 +9498,76 @@ function castBetrayal(k){
 }
 function flashBetrayal(k){const cell=$("board").children[k];if(!cell)return;const mark=document.createElement("span");mark.textContent="↩️";mark.style.cssText="position:absolute;z-index:12;left:50%;top:35%;transform:translate(-50%,-50%);font-size:30px;pointer-events:none;filter:drop-shadow(0 0 5px white)";cell.appendChild(mark);a4SetTimeout(()=>mark.remove(),650);}
 function clickCell(r,c){if(S.pendingSummon?.side==='p'&&S.side==='c'){chooseReturnedToken(I(r,c));return;}if(S.pendingChoice?.type==="guardian"){chooseGuardianCell(I(r,c));return;}if(S.pendingChoice?.type==="effectMove"){if(S.side==="p"&&!S.gameOver)chooseWindDestination(I(r,c));return;}if(S.side!=="p"||S.gameOver)return;let k=I(r,c);if(S.tokenPlacement){if(S.tokenPlacement.choices.includes(k)&&!S.board[k]){if(!createBarricade("p",k))return;msg("生成先を確定しました。","routine");commitPlayerActionUndo();}else msg("緑色の空きマスを選んでください。","guide");return;}if(!GameCore.combatInputAllowed())return;if(NormalGameUI.paidAbilitySelection(S.sorcererMode)){paidTargetCell(k);return;}if(S.sorcererMode){if(S.board[k])sorcererCast({kind:"piece",k});else{S.sorcererMode=false;S.piece=null;S.inspect={kind:"cell",k};msg("対象外をタップしたため、魔法とソーサラーの選択を解除しました。");render();}return;}if(S.kingAttackMode==='royal_wind'){useRoyalWind('p',k);return;}if(S.kingAttackMode){if(kingAbilityTargets("p","awaken_attack").includes(k)&&S.board[k]?.side==="c"){S.kingAttackMode=false;activateKingAbility("p","awaken_attack",k)}else{msg("王の攻撃：自陣1段目にいるクリーチャーを選んでください。")}return;}if(S.card!==null){const selected=S.hand[S.card];if(!GameCore.selectedTargets().choices.some(a=>R13View.atCell(S,a,k))&&!(selected==='転移魔法'&&S.board[k]===S.teleportIdentity)){cancelCardSelection();return;}if(CARD_DEFINITIONS[selected]?.targetKind==='hand-summon'){castFreeSummon(k);return;}if(CARD_DEFINITIONS[selected]?.creaturePair){castCreaturePair(k);return}if(selected==="転移魔法"){castTeleport(k);return}if(selected==="解呪"){castDispel(k);return}if(selected==="裏切り"){castBetrayal(k);return}if(!cardCanTargetCell(selected,k,r)){cancelCardSelection();return}if(ENCHANT[selected]){enchantCast(k);return}if(SPELL[selected]){spellCast({kind:CARD_DEFINITIONS[selected]?.targetKind==="cell"?"cell":"piece",k});return}summon(S.card,r,c);return}let t=S.board[k];if(S.piece===null){if(t?.side==="p"){S.piece=k;S.inspect=null;msg(`${t.type}を選択中。移動先・攻撃対象・王を選べます。`,"routine");render()}else{inspectCpuCell(k);renderInfo()}return}let f=S.piece,p=S.board[f];if(!p){S.piece=null;render();return}if(t?.side==="p"&&!atk(p,f).includes(k)){S.piece=k;S.inspect=null;render();return}if(rel(p,f).includes(k)){beginPlayerActionUndo();if(!GameCore.move(f,k)){cancelPlayerActionUndo();return}S.piece=S.board[k]?k:null;log(`${p.type}が移動。`);render();if(!S.board[k])S.piece=null;commitPlayerActionUndo();return}if(atk(p,f).includes(k)){beginPlayerActionUndo();const hit=GameCore.attackCreature(f,k);if(!hit){cancelPlayerActionUndo();return}if(hit.pending){render();return;}log(`${p.type}が${t.type}を攻撃（-${hit.amount}）。`);if(S.gameOver)return;if(hit.defeated){log(`${t.type}を撃破！`);msg(`${t.type}を撃破！`,"routine")}else msg(`${t.type}のHPは${t.hp}。`,"routine");render();commitPlayerActionUndo();return}if(kingAtk(p,f)&&r===(p.side==="p"?0:4)&&c>=1&&c<=3){beginPlayerActionUndo();const kingHit=GameCore.attackKing(f);if(!kingHit){cancelPlayerActionUndo();return}log(`${p.type}が相手王を攻撃（-${kingHit.amount}）。`);commitPlayerActionUndo();if(S.gameOver)return;if(S.cHp<=0)return win();msg(`相手王に${kingHit.amount}ダメージ！`,"routine");render();return}S.piece=null;inspectCpuCell(k);render();msg("移動・攻撃範囲外をタップしたため、駒の選択を解除しました。")}
+// Deliberately narrow input: CPU hand, own mana, public pieces. No deck or opponent hand.
+function cpuHandAction(q,hand,defs,pool,board,difficulty,M){
+ const expert=['gachi','tactical'].includes(difficulty);
+ const facts=hand.map(({cardId,instanceId})=>{
+  const d=defs[cardId],r=pool&&M.requirement(cardId,d);
+  const sources=r?pool.total[r.color]+hand.filter(c=>c.instanceId!==instanceId&&M.colorOf(c.cardId)===r.color).length:0;
+  const supported=!r||sources>=r.required;
+  const unit=d.type==='creature',draw=cardId==='ホープ',answer=['ファイヤーボルト','竜巻','死の抱擁'].includes(cardId);
+  return {instanceId,cardId,unit,draw,answer,supported,cost:d.cost,color:r?.color};
+ });
+ if(q.kind==='openingHand'){
+  const early=facts.some(c=>c.unit&&c.cost<=3&&c.supported);
+  const mid=facts.some(c=>c.unit&&c.cost<=4&&c.supported);
+  const help=facts.some(c=>c.supported&&(c.draw||c.answer&&c.cost<=3));
+  const heavy=facts.filter(c=>c.cost>=5).length>=hand.length-1;
+  const retry=!q.count?(!early&&(!mid||!help)||heavy):
+   q.count===1&&expert&&!mid&&!help;
+  return {side:'c',type:retry&&q.count<q.size?'redrawHand':'keepHand'};
+ }
+ const danger=expert&&board.some((p,i)=>p?.side==='p'&&i<10);
+ const remaining=facts.slice(),ids=[];
+ while(ids.length<q.required){
+  const value=c=>{
+   const copies=remaining.filter(x=>x.cardId===c.cardId).length;
+   const needed=pool&&c.color!=='neutral'&&remaining.some(x=>x!==c&&x.color===c.color)&&
+    remaining.filter(x=>x.color===c.color).length===2&&!pool.total[c.color];
+   return (c.draw?10:c.answer?(danger?10:6):c.unit?6:3)
+    +(q.kind==='returnHand'&&c.cost<=3?3:0)-(c.supported?0:3)-(copies-1)*2
+    +(needed?3:0)-(c.cardId==='マナ'&&q.kind==='discardHand'?3:0);
+  };
+  const drop=remaining.slice().sort((a,b)=>value(a)-value(b)||b.cost-a.cost)[0];
+  ids.push(drop.instanceId);remaining.splice(remaining.indexOf(drop),1);
+ }
+ return {type:q.kind,side:'c',ids};
+}
+function applyCpuHandChoice(){
+ const q=R12Core.handPhases.prompt(S.coreBridge.server,'c');
+ const action=cpuHandAction(q,S.cardIdentities.c.hand,CARD_DEFINITIONS,S.attributeMana?.c,S.board,(isAttributeManaPage?"gachi":globalThis.StoryController?.inBattle?StoryController.episode.match.difficulty:VisualSettings.state.cpuDifficulty),R12Core.attributeMana);
+ const result=R4Command.execute(S,action,CARD_DEFINITIONS);
+ if(!publishCoreCommand(result))throw Error(result.code);
+}
+let checkingOpening=false;
+function syncHandPicker(){
+ if(TutorialController.active||!S.coreBridge||S.gameOver||$('app').classList.contains('gameScreenHidden')){HandPicker.close();return;}
+ const q=R12Core.handPhases.prompt(S.coreBridge.server,'p');
+ if(!q||q.kind==='discardWait'||HandPicker.opening(q)&&!checkingOpening){HandPicker.close();return;}
+ globalThis.AttributeManaScreen?.closeInspection();
+ const epoch=a4Epoch,rev=S.revision,hand=S.cardIdentities.p.hand;
+ HandPicker.sync(q,hand,CARD_DEFINITIONS,S.attributeMana?R12Core.attributeMana:null,S.side==='p',rev,(type,picks)=>{
+  if(epoch!==a4Epoch||rev!==S.revision||S.gameOver)return false;
+  const action={type,side:'p'};
+  if(picks.length)action.ids=picks.map(i=>hand[i].instanceId);
+  const result=R4Command.execute(S,action,CARD_DEFINITIONS);
+  if(!publishCoreCommand(result))return false;
+  clearOneStepUndo();
+  if(S.gameOver){HandPicker.close();return true;}
+  if(type==='discardHand'){
+   HandPicker.close();presentOpponentTurn();
+  }else if(S.coreBridge.server.opening?.p.stage==='done'){
+   while(S.coreBridge.server.opening)applyCpuHandChoice();
+   checkingOpening=false;HandPicker.close();
+   NormalGameUI.showTurn(S.side,'p',()=>{if(epoch===a4Epoch&&!S.gameOver){
+    if(S.side==='c')startCpuTurn();else seedActionSnapshot();
+   }});
+   render();
+  }else render();
+  return true;
+ });
+}
+
 // Side IDs retain their board/ownership meaning even when CPU acts first.
 function chooseCpuFirstSide(){
  return crypto.getRandomValues(new Uint8Array(1))[0]%2===0?'p':'c';
@@ -9300,14 +9583,17 @@ function startCpuTurn(){
 }
 function presentCpuOpening(){
  const epoch=a4Epoch;
- NormalGameUI.showOpening(cpuOpening(S.side),()=>{
+ NormalGameUI.showOpening({...cpuOpening(S.side),checkHand:true},()=>{
   if(epoch!==a4Epoch||S.gameOver)return;
-  if(S.side==='c')startCpuTurn();
-  else seedActionSnapshot();
+  checkingOpening=true;syncHandPicker();
  });
 }
 function endTurn(){
  if(NormalGameUI.turnPresentationBusy()||!advanceTurnUnified('p')||S.gameOver)return;
+ if(S.pendingChoice?.type==='discardHand'){render();return;}
+ presentOpponentTurn();
+}
+function presentOpponentTurn(){
  log('CPUのターン。');msg('CPUが考えています…');
  // Even when hidden, let the tutorial's synchronous end-turn wrapper advance
  // to the fixed CPU step before starting that CPU.
@@ -9316,6 +9602,7 @@ function endTurn(){
 }
 function finishCpuTurn(){
  if(!advanceTurnUnified('c')||S.gameOver)return;
+ if(S.pendingChoice?.type==='discardHand'){applyCpuHandChoice();if(S.gameOver)return;}
  // End-of-turn destruction can suspend before control actually passes to the player.
  if(S.side==='c'&&waitingForPlayerChoice()){
   const epoch=a4Epoch;
@@ -10450,7 +10737,7 @@ $("playAgain").onclick=()=>{
   cpuSessionStorage.setItem("cardTacticsStartInGame","1");
   location.reload();
 };
-function initializeCpuDeckMatch(){initializeMatchRandom();if(isAttributeManaPage){S.deck=AttributeManaScreen.deckFor("p");S.cDeck=AttributeManaScreen.deckFor("c");}else S.deck=globalThis.StoryController?.inBattle?StoryController.deckFor("player"):playerDeck();if(!isAttributeManaPage)S.cDeck=globalThis.StoryController?.inBattle?StoryController.deckFor("friend"):CpuDeckSettings.forMatch();publishCoreCommand(R12Core.initializeLegacyMatch(S,undefined,chooseCpuFirstSide(),true,isAttributeManaPage),true);render();}
+function initializeCpuDeckMatch(){initializeMatchRandom();if(isAttributeManaPage){S.deck=AttributeManaScreen.deckFor("p");S.cDeck=AttributeManaScreen.deckFor("c");}else S.deck=globalThis.StoryController?.inBattle?StoryController.deckFor("player"):playerDeck();if(!isAttributeManaPage)S.cDeck=globalThis.StoryController?.inBattle?StoryController.deckFor("friend"):CpuDeckSettings.forMatch();publishCoreCommand(R12Core.initializeLegacyMatch(S,undefined,chooseCpuFirstSide(),true,isAttributeManaPage,true),true);render();}
 
 
 // Visual settings: deliberately independent from game rules/state.

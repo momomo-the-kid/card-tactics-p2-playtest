@@ -720,6 +720,32 @@ body.tutorial-mode #app{padding-bottom:240px}
 .overlayPiece .sharedHitBurst,.cell>.sharedHitBurst{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:clamp(28px,9vw,54px);z-index:120;pointer-events:none;animation:hitPop .70s ease-out forwards;}
 
 
+dialog.handPicker {
+ margin:auto; color:#edf4ff; background:#141c2b; border:1px solid #546c8d;
+ border-radius:15px; box-shadow:0 12px 42px #0008; padding:0;
+ width:min(840px,calc(100vw - 20px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+ max-width:none; max-height:95vh;max-height:calc(100dvh - 12px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+ font:14px/1.4 system-ui,sans-serif;overflow:auto;
+}
+.handPicker::backdrop {background:#060b14c9}
+.handPicker .hpBody {margin:0;min-inline-size:0;border:0;padding:14px;display:flex;flex-direction:column;gap:10px;box-sizing:border-box;max-height:93vh;max-height:calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+.handPicker .hpInfo {text-align:center}
+.handPicker .hpTitle {font-size:clamp(15px,3.7vw,20px)}
+.handPicker .hpMeta,.handPicker .hpCard small {color:#9fccff;font-weight:650}
+.handPicker .hpHint {color:#f1d39b;font-size:13px}
+.handPicker .hpCards {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));overflow:auto;overscroll-behavior:contain;gap:7px;align-content:start;min-height:0}
+.handPicker .hpCard {display:block;position:relative;min-width:0;background:#222e41;color:inherit;text-align:left;border:1px solid #485971;border-radius:9px;padding:9px;font:inherit;white-space:normal;overflow-wrap:anywhere;height:auto;width:auto;box-sizing:border-box}
+.handPicker .hpCard small,.handPicker .hpCard span,.handPicker .hpCard strong {display:block}
+.handPicker .hpCard span {margin-top:4px;color:#d4dfef;font-size:13px}
+.handPicker .hpCard b {float:right;color:#ffdf90;padding-left:3px}
+.handPicker .hpCard[aria-pressed=true] {background:#3b3840;border-color:#ffd073;box-shadow:inset 0 0 0 1px #ffd073}
+.handPicker .hpCommands {display:flex;align-items:center;justify-content:center;gap:9px;flex:none}
+.handPicker .hpCommands button {background:#35455e;color:white;box-sizing:border-box;border:1px solid #6580a0;border-radius:9px;min-height:44px;height:auto;width:auto;padding:7px 12px;font:bold 14px system-ui;white-space:normal;touch-action:manipulation}
+.handPicker .hpCommands .hpCommit {background:#226db7;border-color:#79baff}
+.handPicker button:disabled {opacity:.48}
+.handPicker .hpProgress {white-space:nowrap;font-size:13px}
+@media(max-height:480px){.handPicker .hpBody{gap:5px;padding:7px}.handPicker .hpMeta,.handPicker .hpHint{font-size:12px}.handPicker .hpTitle{font-size:15px}.handPicker .hpCards{grid-template-columns:repeat(auto-fit,minmax(135px,1fr))}}
+
 /* The existing SVG is the king fallback when no PNG has loaded. The legacy
    image switch hid it with display:none even after resetting its opacity. */
 body:not(.king-external-loaded) .crownModel .crownSvg{display:block!important}

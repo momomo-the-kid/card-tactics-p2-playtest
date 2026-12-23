@@ -172,9 +172,9 @@
   if(document.visibilityState!=='visible')return;
   const finished=()=>render(state);
   if(!hadMatch&&view.revision===0){
-   N.showOpening({seed:current.matchId,first:view.assignment.first,viewer:view.viewer,activeSide:view.activeSide},finished);
+   N.showOpening({seed:current.matchId,first:view.assignment.first,checkHand:HandPicker.opening(view.choice),viewer:view.viewer,activeSide:view.activeSide},finished);
   }else if(hadMatch&&prior?.status==='connected'&&priorView&&
-      (priorView.activeSide!==view.activeSide||priorView.turn!==view.turn)){
+      (priorView.activeSide!==view.activeSide||priorView.turn!==view.turn||HandPicker.opening(priorView.choice)&&!HandPicker.opening(view.choice))){
    N.showTurn(view.activeSide,view.viewer,finished);
   }
  }
@@ -190,12 +190,20 @@
   syncTurnPresentation(current,priorState,v,priorView);
   if(!hadMatch){
    N.startPlayPresentation();hadMatch=true;
-   if(v.revision===0)N.presentBattleAction([{type:'turn:started',side:v.activeSide}],
+   if(v.revision===0&&!HandPicker.opening(v.choice))N.presentBattleAction([{type:'turn:started',side:v.activeSide}],
     {viewer:v.viewer,activeSide:v.activeSide,turn:v.turn,definitions:D,revision:0,animate:false});
   }
   if(current.status!=='connected'){N.clearAttackDamage();CardResourceUI.clearAnimations();}
   if(current.status!=='connected'||current.waitingRecovery||current.aborted)SummonPresentation.clear();
   if(current.waitingRecovery||current.aborted)N.clearBattleOutcome();
+  const handReady=current.status==='connected'&&!current.waitingRecovery&&!v.gameOver&&!current.aborted&&!N.turnPresentationBusy();
+  HandPicker.sync(handReady?v.choice:null,v.ownHand,D,OnlineMana.active?C.attributeMana:null,
+   v.assignment.first===v.viewer,v.revision,(type,indices)=>{
+    const option=v.options.find(o=>o.action.type===type);
+    if(!option||!usable()||state.view.revision!==v.revision)return false;
+    const key=indices.length?B2Protocol.handChoice(option.choiceId,indices):option.choiceId;
+    return !!key&&B3Poc.choose(key).ok;
+   },current.inFlight);
   const choice=v.choice?.kind==='promotion'?{...v.choice,side:v.choice.side??v.viewer}:v.choice;
   N.syncBattleChoice(current.status==='connected'&&!current.waitingRecovery&&!v.gameOver&&!current.aborted?choice:null,v.viewer,(kind,accept)=>{
    const type=kind==='promotion'?'choosePromotion':'chooseAdvanceDraw';
